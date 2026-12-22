@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Google's public TEST ids. Replace both with your own AdMob ids before the Play Store release. -->
+<!-- Gully Runner's own AdMob ids: these show REAL ads. Never tap your own ads.
+     To test, swap in Google's test ids: https://developers.google.com/admob/android/test-ads -->
 <resources>
-    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
-    <string name="admob_rewarded_id" translatable="false">ca-app-pub-3940256099942544/5224354917</string>
+    <string name="admob_app_id" translatable="false">ca-app-pub-1661695214458522~1017332377</string>
+    <string name="admob_rewarded_id" translatable="false">ca-app-pub-1661695214458522/2593128767</string>
 </resources>
