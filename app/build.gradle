@@ -6,8 +6,8 @@ android {
         applicationId "com.gullyrunner.game" // Play Store lo pettina tarvata idi marchakudadu
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName "1.4"
+        versionCode 6
+        versionName "2.0"
     }
     signingConfigs {
         // Test builds only, so a new test APK installs over the old one. Never use this key for the Play Store.
