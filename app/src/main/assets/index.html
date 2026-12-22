@@ -59,6 +59,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <h2 id="why"></h2>
 <p id="res"></p>
 <button id="revive">Malli oka life</button>
+<button id="twice" hidden></button>
 <div class="row"><button id="again" class="alt">Malli aadu</button><button id="shop2" class="alt">Characters</button></div>
 </section>
 <section class="panel" id="paused" hidden><h2>Game aagindi</h2><p>Ready ayithe continue cheyyi.</p><button id="resume">Continue</button></section>
@@ -201,13 +202,13 @@ function shop(){
  SK.forEach((k,i)=>{const e=$('sk'+i),m=g;g=e.querySelector('canvas').getContext('2d');g.translate(62,158);g.scale(1.12,1.12);body(k,.5,false);g=m;
   e.onclick=()=>{if(!own.includes(i)){if(bank<k.p){$('bank').textContent=`Inka ${k.p-bank} samosa kavali`;beep(200,120,.2);return}bank-=k.p;own.push(i);beep(500,1300,.3)}skin=i;save();shop()}})}
 function openShop(w){from=w;show('shop');shop()}
-function reset(){obs=[];scn=[];bits=[];lane=px=py=vy=slide=shield=safe=dist=sam=shake=t=lv=0;used=false;paid=0;speed=START_SPEED;next=900;for(let z=-250;z<FAR;z+=STEP)addScene(z);sNext=scn.at(-1).z}
+function reset(){obs=[];scn=[];bits=[];lane=px=py=vy=slide=shield=safe=dist=sam=shake=t=lv=0;used=false;paid=dbl=0;speed=START_SPEED;next=900;for(let z=-250;z<FAR;z+=STEP)addScene(z);sNext=scn.at(-1).z}
 function show(id){for(const i of['start','over','paused','shop'])$(i).hidden=i!==id;$('pause').hidden=mode!=='run'}
 function begin(){try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}reset();mode='run';show();toast(LV[0].n)}
 function spark(col,n){const[a,b]=P(px*100,55+py,0);for(let i=0;i<n;i++)bits.push({x:a,y:b,vx:(R()-.5)*320,vy:-R()*300,l:.5,r:3+R()*4,c:col})}
 const WHY={auto:'Auto guddesindi!',cow:'Aavu addam vachindi!',crate:'Mango box thagilindi!',hole:'Guntalo padipoyav!',wash:'Battalu chuttukunnayi!'};
 function crash(o){mode='over';shake=.5;bank+=sam-paid;paid=sam;save();beep(220,50,.45,'sawtooth',.15);const d=dist|0,nb=d>best;if(nb){best=d;try{localStorage.setItem('gully-best',best)}catch{}}
- $('why').textContent=WHY[o.k];$('res').textContent=`${d} m, ${sam} samosa. `+(nb?'Kotha record!':`Best: ${best} m`);$('revive').hidden=used;let ad=false;try{ad=!!window.Ads&&Ads.ready()}catch{}$('revive').textContent=ad?'Ad chusi malli oka life':'Malli oka life';setTimeout(()=>{if(mode==='over')show('over')},450);$('pause').hidden=true}
+ $('why').textContent=WHY[o.k];$('res').textContent=`${d} m, ${sam} samosa. `+(nb?'Kotha record!':`Best: ${best} m`);adUI();setTimeout(()=>{if(mode==='over')show('over')},450);$('pause').hidden=true}
 function revive(){used=true;obs=obs.filter(o=>o.z>500);safe=2;py=vy=slide=0;mode='run';show()}
 function step(dt){
  t+=dt;shake=Math.max(0,shake-dt);if(toastT>0&&(toastT-=dt)<=0)$('toast').style.opacity=0;
@@ -240,8 +241,14 @@ for(const e of['pointerup','pointercancel'])addEventListener(e,()=>sw=null);
 addEventListener('keydown',e=>{const k={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d',a:'l',d:'r',w:'u',s:'d'}[e.key];if(k){e.preventDefault();if(!e.repeat)act(k)}if(e.key==='p'||e.key==='Escape')mode==='pause'?resume():pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
 $('go').onclick=$('again').onclick=begin;// In the Android app a rewarded ad plays first. With no ad ready, as offline, the life is free.
-window.adDone=ok=>{if(mode==='over'&&!used&&ok)revive()};
-$('revive').onclick=()=>{let a=false;try{a=!!window.Ads&&Ads.ready()}catch{}a?Ads.show():revive()};$('pause').onclick=pause;$('resume').onclick=resume;
+// The second rewarded ad doubles this run's samosas; it shows only when an ad is ready.
+let want='',dbl=0;
+const adReady=()=>{try{return!!window.Ads&&Ads.ready()}catch{return false}};
+function adUI(){const a=adReady(),n=sam-dbl;$('revive').hidden=used;$('revive').textContent=a?'Ad chusi malli oka life':'Malli oka life';$('twice').hidden=!a||n<1;$('twice').textContent=`Ad chusi +${n} samosa`}
+window.adDone=ok=>{const w=want;want='';if(mode!=='over'||!ok)return adUI();if(w==='life'&&!used)revive();if(w==='twice'&&sam>dbl){const n=sam-dbl;bank+=n;dbl=sam;save();$('res').textContent=`+${n} samosa vachayi! Motham ${bank} samosa`;beep(500,1300,.3);adUI()}};
+$('revive').onclick=()=>{if(want)return;if(adReady()){want='life';Ads.show()}else revive()};
+$('twice').onclick=()=>{if(want)return;if(adReady()){want='twice';Ads.show()}else adUI()};
+setInterval(()=>{if(mode==='over'&&!want&&!$('over').hidden)adUI()},1500);$('pause').onclick=pause;$('resume').onclick=resume;
 $('shop1').onclick=()=>openShop('start');$('shop2').onclick=()=>openShop('over');$('back').onclick=()=>show(from);
 $('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Mute':'Sound'};
 reset();obs.push({k:'auto',x:-1,z:330},{k:'cow',x:1,z:240},{k:'samosa',x:0,z:200},{k:'samosa',x:0,z:320});

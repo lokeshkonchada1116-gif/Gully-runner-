@@ -51,14 +51,14 @@ class RewardAds {
     @JavascriptInterface public void show() { activity.runOnUiThread(this::showNow); }
 
     private void showNow() {
-        if (ad == null) { finish(true); return; }
+        if (ad == null) { finish(false); return; }
         RewardedAd current = ad;
         ad = null;
         ready = false;
         earned = false;
         current.setFullScreenContentCallback(new FullScreenContentCallback() {
             @Override public void onAdDismissedFullScreenContent() { finish(earned); }
-            @Override public void onAdFailedToShowFullScreenContent(@NonNull AdError error) { finish(true); }
+            @Override public void onAdFailedToShowFullScreenContent(@NonNull AdError error) { finish(false); }
         });
         current.show(activity, reward -> earned = true);
     }
