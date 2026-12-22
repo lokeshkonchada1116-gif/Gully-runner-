@@ -42,6 +42,7 @@ public class MainActivity extends Activity {
             return insets;
         });
         setContentView(root);
+        web.addJavascriptInterface(new RewardAds(this, web), "Ads");
         web.loadUrl("file:///android_asset/index.html");
     }
 

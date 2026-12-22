@@ -207,7 +207,7 @@ function begin(){try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.re
 function spark(col,n){const[a,b]=P(px*100,55+py,0);for(let i=0;i<n;i++)bits.push({x:a,y:b,vx:(R()-.5)*320,vy:-R()*300,l:.5,r:3+R()*4,c:col})}
 const WHY={auto:'Auto guddesindi!',cow:'Aavu addam vachindi!',crate:'Mango box thagilindi!',hole:'Guntalo padipoyav!',wash:'Battalu chuttukunnayi!'};
 function crash(o){mode='over';shake=.5;bank+=sam-paid;paid=sam;save();beep(220,50,.45,'sawtooth',.15);const d=dist|0,nb=d>best;if(nb){best=d;try{localStorage.setItem('gully-best',best)}catch{}}
- $('why').textContent=WHY[o.k];$('res').textContent=`${d} m, ${sam} samosa. `+(nb?'Kotha record!':`Best: ${best} m`);$('revive').hidden=used;setTimeout(()=>{if(mode==='over')show('over')},450);$('pause').hidden=true}
+ $('why').textContent=WHY[o.k];$('res').textContent=`${d} m, ${sam} samosa. `+(nb?'Kotha record!':`Best: ${best} m`);$('revive').hidden=used;let ad=false;try{ad=!!window.Ads&&Ads.ready()}catch{}$('revive').textContent=ad?'Ad chusi malli oka life':'Malli oka life';setTimeout(()=>{if(mode==='over')show('over')},450);$('pause').hidden=true}
 function revive(){used=true;obs=obs.filter(o=>o.z>500);safe=2;py=vy=slide=0;mode='run';show()}
 function step(dt){
  t+=dt;shake=Math.max(0,shake-dt);if(toastT>0&&(toastT-=dt)<=0)$('toast').style.opacity=0;
@@ -239,7 +239,9 @@ addEventListener('pointermove',e=>{if(!sw)return;const x=e.clientX-sw[0],y=e.cli
 for(const e of['pointerup','pointercancel'])addEventListener(e,()=>sw=null);
 addEventListener('keydown',e=>{const k={ArrowLeft:'l',ArrowRight:'r',ArrowUp:'u',ArrowDown:'d',a:'l',d:'r',w:'u',s:'d'}[e.key];if(k){e.preventDefault();if(!e.repeat)act(k)}if(e.key==='p'||e.key==='Escape')mode==='pause'?resume():pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
-$('go').onclick=$('again').onclick=begin;$('revive').onclick=revive;$('pause').onclick=pause;$('resume').onclick=resume;
+$('go').onclick=$('again').onclick=begin;// In the Android app a rewarded ad plays first. With no ad ready, as offline, the life is free.
+window.adDone=ok=>{if(mode==='over'&&!used&&ok)revive()};
+$('revive').onclick=()=>{let a=false;try{a=!!window.Ads&&Ads.ready()}catch{}a?Ads.show():revive()};$('pause').onclick=pause;$('resume').onclick=resume;
 $('shop1').onclick=()=>openShop('start');$('shop2').onclick=()=>openShop('over');$('back').onclick=()=>show(from);
 $('snd').onclick=()=>{sound=!sound;$('snd').textContent=sound?'Mute':'Sound'};
 reset();obs.push({k:'auto',x:-1,z:330},{k:'cow',x:1,z:240},{k:'samosa',x:0,z:200},{k:'samosa',x:0,z:320});
