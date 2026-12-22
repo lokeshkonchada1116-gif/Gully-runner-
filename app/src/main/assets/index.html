@@ -26,6 +26,8 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #hud p{margin:0;background:#fff;border-radius:12px;padding:6px 10px 2px;font-weight:700;line-height:1.5;font-variant-numeric:tabular-nums}
 #hud button{pointer-events:auto;background:var(--sun);border-radius:12px;padding:4px 12px 0;font-weight:700}
 #hud span{flex:1}
+#hint{position:absolute;top:33%;left:16px;right:16px;text-align:center;pointer-events:none;font-weight:800;font-size:28px;line-height:1.2;color:#fff;text-shadow:0 2px 0 var(--ink),0 0 10px var(--ink)}
+#hint svg{display:block;margin:0 auto 6px;width:92px;height:92px;filter:drop-shadow(0 3px 0 #3a1230)}
 #pow{position:absolute;top:66px;left:16px;background:var(--pink);color:#fff;border-radius:12px;padding:5px 12px 1px;font-weight:700;font-size:15px;pointer-events:none}
 #toast{position:absolute;top:106px;left:16px;right:16px;text-align:center;font-weight:800;font-size:26px;color:#fff;text-shadow:0 2px 0 var(--ink),0 0 8px var(--ink);pointer-events:none;transition:opacity .3s;opacity:0}
 .panel{position:absolute;left:16px;right:16px;bottom:20px;background:#fff;border-radius:22px;padding:20px 20px 16px;text-align:center}
@@ -51,6 +53,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <main id="game">
 <canvas id="c" aria-label="Gully Runner game area"></canvas>
 <div id="hud"><p id="dist">0 m</p><p id="sam">0 samosa</p><span></span><button id="snd">Mute</button><button id="pause" hidden>Pause</button></div>
+<div id="hint" role="status" hidden></div>
 <div id="pow" hidden></div>
 <div id="toast" role="status"></div>
 <section class="panel" id="start">
@@ -300,10 +303,20 @@ function shop(){
 function openShop(w){from=w;show('shop');shop()}
 function reset(){obs=[];scn=[];bits=[];lane=px=py=vy=slide=shield=safe=dist=sam=shake=t=lv=magnet=fly=cam=floor=0;used=false;paid=dbl=0;speed=START_SPEED;next=900;for(let z=-250;z<FAR;z+=STEP)addScene(z);sNext=scn.at(-1).z}
 function show(id){for(const i of['start','over','paused','shop'])$(i).hidden=i!==id;$('pause').hidden=mode!=='run';if(id==='start'||id==='over')dayUI()}
-function begin(){try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}reset();mode='run';show();toast(LV[0].n)}
+// ---- First run: three easy obstacles, each with a hint. Time slows until the right move is made. ----
+let taught=0,lesson=-1;try{taught=+localStorage.getItem('gully-taught')||0}catch{}
+const LESSONS=[{t:'Pakkaki swipe chey',a:0,ok:()=>lane!==0},{t:'Paiki swipe chesi jump chey',a:-90,ok:()=>vy>0||py>4},{t:'Kindaki swipe chesi slide chey',a:90,ok:()=>slide>0}];
+const arrow=a=>`<svg viewBox="0 0 100 100"><g fill="#ffd02e" transform="rotate(${a} 50 50)">${a?'<path d="M14 38h36V16l38 34-38 34V62H14z"/>':'<path d="M36 40h28V22l30 28-30 28V60H36v18L6 50l30-28z"/>'}</g></svg>`;
+function teach(){lesson=0;put('auto',0,760,{les:0});trail(-1,760,3);trail(1,760,3);for(const x of[-1,0,1])put('crate',x,1450,{les:1});put('wash',0,2140,{les:2});next=2650}
+function tutor(){
+ if(lesson<0)return 1;const L=LESSONS[lesson],o=obs.find(o=>o.les===lesson);let f=1;
+ if(!o||o.z<-15){lesson++;$('hint').hidden=true;if(lesson>2){lesson=-1;taught=1;try{localStorage.setItem('gully-taught',1)}catch{}toast('Super! Ippudu parigettu!')}return 1}
+ const near=o.z<(lesson?250:420)&&o.z>0,show=near&&!L.ok();if(show){f=o.z<(lesson?150:260)?.12:.5}
+ if($('hint').hidden===show){$('hint').hidden=!show;if(show)$('hint').innerHTML=arrow(L.a)+L.t}return f}
+function begin(){try{ac=ac||new(window.AudioContext||webkitAudioContext)();ac.resume()}catch{}reset();lesson=-1;$('hint').hidden=true;if(!taught)teach();mode='run';show();toast(LV[0].n)}
 function spark(col,n){const[a,b]=P(px*100,55+py,0);for(let i=0;i<n;i++)bits.push({x:a,y:b,vx:(R()-.5)*320,vy:-R()*300,l:.5,r:3+R()*4,c:col})}
 const WHY={auto:'Auto guddesindi!',cow:'Aavu addam vachindi!',crate:'Mango box thagilindi!',hole:'Guntalo padipoyav!',wash:'Battalu chuttukunnayi!',train:'Train guddesindi!',barrier:'Barrier thagilindi!',gate:'Signal gate thagilindi!',rock:'Banda raayi thagilindi!',boat:'Padava guddesindi!',log:'Dunga thagilindi!',flags:'Thoranam chuttukundi!'};
-function crash(o){mode='over';shake=.5;bank+=sam-paid;paid=sam;save();beep(220,50,.45,'sawtooth',.15);const d=dist|0,nb=d>best;if(nb){best=d;try{localStorage.setItem('gully-best',best)}catch{}}
+function crash(o){mode='over';lesson=-1;$('hint').hidden=true;shake=.5;bank+=sam-paid;paid=sam;save();beep(220,50,.45,'sawtooth',.15);const d=dist|0,nb=d>best;if(nb){best=d;try{localStorage.setItem('gully-best',best)}catch{}}
  $('why').textContent=WHY[o.k];$('res').textContent=`${d} m, ${sam} samosa. `+(nb?'Kotha record!':`Best: ${best} m`);adUI();setTimeout(()=>{if(mode==='over')show('over')},450);$('pause').hidden=true}
 function revive(){used=true;obs=obs.filter(o=>o.z>500);safe=2;py=vy=slide=fly=0;mode='run';show()}
 function step(dt){
@@ -311,7 +324,7 @@ function step(dt){
  bits=bits.filter(b=>(b.l-=dt)>0);for(const b of bits){b.x+=b.vx*dt;b.y+=b.vy*dt;b.vy+=700*dt}
  if(mode!=='run')return;
  ph+=dt*6.2832*(1.55+speed/900);
- speed=Math.min(MAX_SPEED,speed+SPEED_UP*dt);const m=speed*dt;if((dist|0)!==(dist+m/10|0))day('dist',dist+m/10|0);dist+=m/10;shield=Math.max(0,shield-dt);safe=Math.max(0,safe-dt);slide=Math.max(0,slide-dt);
+ speed=Math.min(MAX_SPEED,speed+SPEED_UP*dt);const m=speed*dt*tutor();if((dist|0)!==(dist+m/10|0))day('dist',dist+m/10|0);dist+=m/10;shield=Math.max(0,shield-dt);safe=Math.max(0,safe-dt);slide=Math.max(0,slide-dt);
  px+=Math.sign(lane-px)*Math.min(Math.abs(lane-px),dt*8);
  magnet=Math.max(0,magnet-dt);
  floor=0;for(const o of obs)if(o.k==='train'&&!o.gone&&Math.abs(px-o.x)<.58){if(o.z<=10&&o.z+o.len>=0&&py>TOP-26)floor=TOP;else if(o.ramp&&o.z>10&&o.z<=170){const h=TOP*(170-o.z)/160;if(py>h-60)floor=Math.min(TOP,h)}}
