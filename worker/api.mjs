@@ -1,11 +1,11 @@
 import crypto from "node:crypto";
 import { getStore } from "@netlify/blobs";
 import nodemailer from "nodemailer";
-import SETUP_HASH from "../lib/setup-hash.mjs";
+import SETUP_HASH from "./setup-hash.mjs";
 
 const PART = 4 * 1024 * 1024;           // one stored piece of a video; fits the 6 MB function limit
 const DAY = 86400e3;
-const env = (k) => process.env[k];
+const env = (k) => globalThis.TEST_ENV?.[k];
 const db = () => getStore({ name: "loki", consistency: "strong" });
 const media = () => getStore({ name: "loki-media", consistency: "strong" });
 
@@ -191,6 +191,15 @@ async function coupon(code, season) {
   const c = await get("coupon/" + String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20));
   if (!c || !c.on || (c.season && c.season !== season.id) || (c.ends && !offerOn(c)) || (c.max && (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length >= c.max)) throw new Fail(404, "coupon", "ఈ coupon పనిచేయదు.");
   return { code: c.code, pct: c.pct, price: Math.max(1, Math.round((priceOf(season) * (100 - c.pct)) / 100)) };
+}
+// The first admin visit gets a ready lesson plan. Nothing in it reaches customers until a video is uploaded and the price is saved.
+const PLAN = [["Introduction", "ఈ season లో ఏమి నేర్చుకుంటారు, చివరికి మీరు ఏ video చేయగలుగుతారు.", true], ["Example videos", "మేం చేసిన videos చూసి, వాటిలో hook, scene, caption ఎలా ఉన్నాయో గమనించడం.", false], ["అవసరం ఉన్న apps", "Script, 3D, voice, editing కి ఏ apps కావాలి. ఏవి free, ఏవి paid.", false], ["ఆ apps ఎలా వాడాలి", "ఒక్కో app లో account, settings, మొదటి చిన్న practice.", false], ["Videos ఎలా చేశాం", "Topic నుంచి script, 3D scene, camera, voice వరకు ఒక పూర్తి video.", false], ["Editing", "Cuts, captions, music, sound effects, చివరి export settings.", false], ["Upload", "Thumbnail, title, description, hashtags, tags పెట్టి YouTube, Instagram లో upload చేయడం.", false], ["Upload తర్వాత", "Views, retention చూడటం, comments కి జవాబు, తర్వాతి video బాగా చేయడం.", false]];
+async function seed() {
+  if (await db().get("seeded") || !(await db().set("seeded", "1", { onlyIfNew: true })).modified) return;
+  if ((await db().list({ prefix: "season/" })).blobs.length) return;
+  const season = rid();
+  await db().setJSON("season/" + season, { id: season, title: "Season 1", price: 299, mrp: 999, desc: "", ends: "", cover: "", live: false, pos: 0 });
+  for (const [i, [title, desc, free]] of PLAN.entries()) { const id = rid(); await db().setJSON("video/" + id, { id, season, title, desc, live: true, free, file: null, yt: "", ig: "", duration: 0, thumb: "", pos: i }); }
 }
 const seasons = () => list("season/"), videos = () => list("video/");
 const ready = (v) => v.live && !!(v.file || v.yt || v.ig);
@@ -507,6 +516,7 @@ export default async (req, context) => {
       }
       if (path === "admin/data") {
         if (!(await isAdmin(req))) return json({ admin: false, setup: !(await get("admin")) });
+        await seed();
         const s = await settings(), { blobs } = await db().list({ prefix: "sale/" });
         const sales = (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => b.at - a.at);
         return json({
@@ -532,4 +542,4 @@ export default async (req, context) => {
     return json({ error: "ఏదో తప్పు జరిగింది. మళ్లీ ప్రయత్నించండి.", code: "server" }, 500);
   }
 };
-export const config = { path: "/api/*" };
+
