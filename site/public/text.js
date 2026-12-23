@@ -129,8 +129,8 @@ window.TEXT = {
   "termsU": "ఒక season కొంటే, ఆ season లో ఉన్న videos అన్నీ చూడవచ్చు.\n\nఒక email తో 2 devices లో login అవ్వవచ్చు.\n\nVideos మీరు చూడటానికి మాత్రమే. వాటిని download చేయడం, record చేయడం, ఇతరులకు పంచడం, అమ్మడం చేయకూడదు.\n\nధరలు రూపాయల్లో ఉంటాయి. Payment UPI ద్వారా నేరుగా మాకు వస్తుంది. మేం చూసి confirm చేశాక videos open అవుతాయి.",
   "privacyU": "మీ email, కొనుగోలు వివరాలు, UTR number, login అయిన devices పేర్లు మాత్రమే ఈ website లో ఉంటాయి. Login, OTP, కొనుగోలు కోసమే వాడతాం.\n\nPayment మీ UPI app లో జరుగుతుంది. మీ UPI PIN వివరాలు ఈ website కి రావు.\n\nVideo ఎక్కడ ఆపారో మీ phone లోనే గుర్తుంటుంది.",
   "uH": "{0} UPI తో కట్టండి",
-  "uApp": "UPI app తెరవండి",
-  "uAppP": "App లో error వస్తే, కింద UPI ID copy చేసి కట్టండి.",
+  "uSteps": "1. కింద UPI ID copy చేయండి.\n2. Google Pay, PhonePe లాంటి మీ UPI app మీరే తెరవండి.\n3. UPI ID దగ్గర paste చేసి, పేరు చూసి, {0} పంపండి.\n4. తర్వాత ఇక్కడికి వచ్చి UTR number రాయండి.",
+  "uQr": "లేదా వేరే phone లోని UPI app తో ఈ QR scan చేయండి.",
   "uId": "UPI ID:",
   "uCopy": "UPI ID copy చేయండి",
   "uCopied": "Copy అయింది",
@@ -282,8 +282,8 @@ window.TEXT = {
   "termsU": "When you buy a season, you can watch all the videos in that season.\n\nOne email can be logged in on 2 devices.\n\nThe videos are for you to watch. Don't download, record, share or sell them.\n\nPrices are in Indian rupees. Payments come to us directly by UPI. The videos open after we check and confirm the payment.",
   "privacyU": "This website keeps only your email, what you bought, your UTR number, and the names of the devices you log in on. We use them for login, OTP and purchases.\n\nYou pay in your own UPI app. Your UPI PIN never reaches this website.\n\nWhere you stopped a video is remembered only on your own phone.",
   "uH": "Pay {0} by UPI",
-  "uApp": "Open UPI app",
-  "uAppP": "If the app shows an error, copy the UPI ID below and pay to it.",
+  "uSteps": "1. Copy the UPI ID below.\n2. Open your UPI app yourself, such as Google Pay or PhonePe.\n3. Paste the UPI ID, check the name, and send {0}.\n4. Come back here and type the UTR number.",
+  "uQr": "Or scan this QR with a UPI app on another phone.",
   "uId": "UPI ID:",
   "uCopy": "Copy UPI ID",
   "uCopied": "Copied",
@@ -308,4 +308,4 @@ window.TEXT = {
   "err_link": "That link works only once. Log in with an OTP."
  }
 };
-window.TEXT_GROUPS = [["Paina kanipinchedi", ["h1", "cap", "script", "s0", "s1", "s2", "s3", "s4", "once", "all", "none", "noneP", "wa"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "locked", "ends"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty"]], ["UPI payment", ["w1pU", "w2U", "w2pU", "a3U", "emailHintU", "helpPU", "termsU", "privacyU", "uH", "uApp", "uAppP", "uId", "uCopy", "uCopied", "uDone", "uUtr", "uUtrP", "uTo", "uSend", "uWaitH", "uWaitP", "uWaitM", "uWaitN", "uOkH", "uOkP", "uOkB", "uNoH", "uNoP", "uNoB"]], ["Payment", ["email", "emailHint", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_old", "err_otp", "err_server", "err_coupon"]]];
+window.TEXT_GROUPS = [["Paina kanipinchedi", ["h1", "cap", "script", "s0", "s1", "s2", "s3", "s4", "once", "all", "none", "noneP", "wa"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "locked", "ends"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty"]], ["UPI payment", ["w1pU", "w2U", "w2pU", "a3U", "emailHintU", "helpPU", "termsU", "privacyU", "uH", "uSteps", "uQr", "uId", "uCopy", "uCopied", "uDone", "uUtr", "uUtrP", "uTo", "uSend", "uWaitH", "uWaitP", "uWaitM", "uWaitN", "uOkH", "uOkP", "uOkB", "uNoH", "uNoP", "uNoB"]], ["Payment", ["email", "emailHint", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_old", "err_otp", "err_server", "err_coupon"]]];

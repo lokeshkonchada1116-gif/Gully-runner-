@@ -159,10 +159,10 @@ let qrJs;
 const loadQr = () => (qrJs ||= new Promise((ok) => { const s = document.createElement("script"); s.src = "qr.js"; s.onload = () => ok(true); s.onerror = () => { qrJs = null; s.remove(); ok(false); }; document.head.append(s); }));
 async function upiPay(o) {
   const url = `upi://pay?pa=${encodeURIComponent(o.upi.id).replace("%40", "@")}&pn=${encodeURIComponent(o.upi.name)}&am=${o.amount}.00&cu=INR&tn=${encodeURIComponent(o.title.replace(/[^\w ]/g, "").trim().slice(0, 40) || "Season")}`;
-  const phone = /Android|iPhone|iPad/.test(navigator.userAgent);
+  // No upi:// button here: UPI apps decline links from web pages to a personal UPI ID. Copying the ID or scanning works.
   await loadQr(); let qr = "";
   try { const q = window.qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }); } catch {}
-  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${phone ? `<a class="go" href="${esc(url)}">${T.uApp}</a><p class="hint">${T.uAppP}</p>` : ""}${qr ? `<div role="img" aria-label="UPI QR" style="width:220px;max-width:100%;justify-self:center;background:#fff;border-radius:8px;overflow:hidden">${qr}</div>` : ""}<p>${T.uId}<br><b>${esc(o.upi.id)}</b><br><small>${esc(o.upi.name)}</small></p><button class="lnk" id="uc" type="button">${T.uCopy}</button>
+  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2><p class="pre">${esc(T.uSteps(rs(o.amount)))}</p><p>${T.uId}<br><b style="font-size:21px;user-select:all">${esc(o.upi.id)}</b><br><small>${esc(o.upi.name)}</small></p><button class="go" id="uc" type="button">${T.uCopy}</button>${qr ? `<p class="hint">${T.uQr}</p><div role="img" aria-label="UPI QR" style="width:220px;max-width:100%;justify-self:center;background:#fff;border-radius:8px;overflow:hidden">${qr}</div>` : ""}
     <form><h3>${T.uDone}</h3><label>${T.uUtr}<small>${T.uUtrP}</small><input name="utr" inputmode="numeric" autocomplete="off" maxlength="16" required></label><p class="hint">${esc(T.uTo(o.email))}</p>${ERR}<button class="go">${T.uSend}</button></form>`);
   $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("p b", sheet)); } };
   onForm(async (d) => {
