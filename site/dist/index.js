@@ -267,6 +267,15 @@ __name(adminSession, "adminSession");
 var PAGES = { "refund": "\u0C15\u0C3F\u0C02\u0C26\u0C3F \u0C38\u0C02\u0C26\u0C30\u0C4D\u0C2D\u0C3E\u0C32\u0C4D\u0C32\u0C4B payment \u0C1A\u0C47\u0C38\u0C3F\u0C28 7 \u0C30\u0C4B\u0C1C\u0C41\u0C32\u0C4D\u0C32\u0C4B \u0C2E\u0C3E\u0C15\u0C41 message \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F (Contact page \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F):\n1. \u0C12\u0C15\u0C47 season \u0C15\u0C3F \u0C30\u0C46\u0C02\u0C21\u0C41\u0C38\u0C3E\u0C30\u0C4D\u0C32\u0C41 payment \u0C05\u0C2F\u0C3F\u0C24\u0C47\n2. Payment \u0C05\u0C2F\u0C3F\u0C28\u0C3E videos open \u0C15\u0C3E\u0C15\u0C2A\u0C4B\u0C24\u0C47, \u0C2E\u0C47\u0C02 \u0C15\u0C42\u0C21\u0C3E \u0C38\u0C30\u0C3F\u0C1A\u0C47\u0C2F\u0C32\u0C47\u0C15\u0C2A\u0C4B\u0C24\u0C47\n\n\u0C35\u0C3F\u0C35\u0C30\u0C3E\u0C32\u0C41 \u0C1A\u0C42\u0C38\u0C3F, \u0C2E\u0C40\u0C30\u0C41 payment \u0C1A\u0C47\u0C38\u0C3F\u0C28 account \u0C15\u0C47 \u0C21\u0C2C\u0C4D\u0C2C\u0C41 \u0C24\u0C3F\u0C30\u0C3F\u0C17\u0C3F \u0C2A\u0C02\u0C2A\u0C3F\u0C38\u0C4D\u0C24\u0C3E\u0C02. Bank \u0C28\u0C3F \u0C2C\u0C1F\u0C4D\u0C1F\u0C3F \u0C21\u0C2C\u0C4D\u0C2C\u0C41 \u0C30\u0C3E\u0C35\u0C21\u0C3E\u0C28\u0C3F\u0C15\u0C3F 5 \u0C28\u0C41\u0C02\u0C1A\u0C3F 7 \u0C2A\u0C28\u0C3F \u0C26\u0C3F\u0C28\u0C3E\u0C32\u0C41 \u0C2A\u0C1F\u0C4D\u0C1F\u0C35\u0C1A\u0C4D\u0C1A\u0C41.\n\n\u0C07\u0C26\u0C3F digital course. Videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C15, \u0C28\u0C1A\u0C4D\u0C1A\u0C32\u0C47\u0C26\u0C28\u0C3F refund \u0C07\u0C35\u0C4D\u0C35\u0C32\u0C47\u0C2E\u0C41.\n\nRefund within 7 days if you were charged twice, or if the videos do not open and we cannot fix it. No refund after the videos have opened.", "about": "\u0C28\u0C47\u0C28\u0C41 Lokesh Konchada. LOKI EXPLAINS \u0C32\u0C4B science \u0C35\u0C3F\u0C37\u0C2F\u0C3E\u0C32\u0C28\u0C41 3D videos \u0C24\u0C4B \u0C24\u0C46\u0C32\u0C41\u0C17\u0C41\u0C32\u0C4B \u0C1A\u0C46\u0C2C\u0C41\u0C24\u0C3E\u0C28\u0C41. \u0C05\u0C32\u0C3E\u0C02\u0C1F\u0C3F videos \u0C0E\u0C32\u0C3E \u0C1A\u0C47\u0C2F\u0C3E\u0C32\u0C4B \u0C08 website \u0C32\u0C4B \u0C2E\u0C4A\u0C26\u0C1F\u0C3F \u0C28\u0C41\u0C02\u0C1A\u0C3F \u0C28\u0C47\u0C30\u0C4D\u0C2A\u0C3F\u0C38\u0C4D\u0C24\u0C3E\u0C28\u0C41.", "address": "Lokesh Konchada\nLOKI EXPLAINS\nVizianagaram, Andhra Pradesh 535218\n\nInstagram: @loki_explains03" };
 var settings = /* @__PURE__ */ __name(async () => ({ ...PAGES, ...await get("settings") || {} }), "settings");
 var isTest = /* @__PURE__ */ __name((s) => (s.rzpId || "").startsWith("rzp_test_"), "isTest");
+var payBy = /* @__PURE__ */ __name((s) => {
+  const r = s.rzpId && s.rzpSecret;
+  return !s.gmail || !s.gmailPass ? "" : r && !(isTest(s) && s.upiId) ? "rzp" : s.upiId ? "upi" : "";
+}, "payBy");
+var claims = /* @__PURE__ */ __name(async (email) => (await Promise.all((await db().list({ prefix: "claim/" + (email ? eh(email) + "/" : "") })).blobs.map((b) => get(b.key)))).filter(Boolean), "claims");
+var claimKey = /* @__PURE__ */ __name((o) => `claim/${eh(o.email)}/${o.id}`, "claimKey");
+var WAIT = "\u0C2E\u0C40 payment \u0C35\u0C3F\u0C35\u0C30\u0C3E\u0C32\u0C41 \u0C05\u0C02\u0C26\u0C3E\u0C2F\u0C3F. \u0C1A\u0C42\u0C38\u0C3F confirm \u0C1A\u0C47\u0C2F\u0C17\u0C3E\u0C28\u0C47 email \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C15\u0C1F\u0C4D\u0C1F\u0C15\u0C02\u0C21\u0C3F.";
+var h = /* @__PURE__ */ __name((x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]), "h");
+var letter = /* @__PURE__ */ __name((lines, btn, url, after = "") => `<div style="font-family:sans-serif;max-width:440px;color:#0b1550;font-size:16px;line-height:1.5">${lines.map((l) => `<p>${h(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${h(url)}" style="background:#ffc21a;color:#0b1550;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:8px;display:inline-block">${h(btn)}</a></p>${after ? `<p style="color:#667;font-size:14px">${h(after)}</p>` : ""}</div>`, "letter");
 function mailer(s) {
   if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email \u0C07\u0C02\u0C15\u0C3E set \u0C1A\u0C47\u0C2F\u0C32\u0C47\u0C26\u0C41.");
   const opt = env("TEST_SMTP_PORT") ? { host: "127.0.0.1", port: +env("TEST_SMTP_PORT"), secure: false, ignoreTLS: true } : { host: "smtp.gmail.com", port: 465, secure: true, auth: { user: s.gmail, pass: s.gmailPass } };
@@ -279,7 +288,7 @@ async function sendMail(s, to, subject, text, html) {
     await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html });
   } catch (e) {
     console.error("mail failed", e.code || e.name);
-    throw new Fail(502, "mail", "OTP email \u0C35\u0C46\u0C33\u0C4D\u0C32\u0C32\u0C47\u0C26\u0C41. \u0C15\u0C4A\u0C02\u0C24\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.");
+    throw new Fail(502, "mail", "Email \u0C35\u0C46\u0C33\u0C4D\u0C32\u0C32\u0C47\u0C26\u0C41. \u0C15\u0C4A\u0C02\u0C24\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.");
   }
 }
 __name(sendMail, "sendMail");
@@ -437,11 +446,18 @@ async function publicPost(path, req, ip) {
       const s = await settings(), m = await me(req), email = m ? m.email : goodEmail(b.email);
       const v = HEX.test(b.season) && await get("season/" + b.season);
       if (!v || !v.live || !(await videos()).some((x) => x.season === v.id && ready(x))) throw new Fail(404, "gone", "\u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C05\u0C2E\u0C4D\u0C2E\u0C15\u0C02\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41.");
-      if (!s.rzpId || !s.rzpSecret || !s.gmail || !s.gmailPass) throw new Fail(503, "soon", "\u0C15\u0C4A\u0C28\u0C41\u0C17\u0C4B\u0C32\u0C41 \u0C24\u0C4D\u0C35\u0C30\u0C32\u0C4B \u0C2E\u0C4A\u0C26\u0C32\u0C35\u0C41\u0C24\u0C41\u0C02\u0C26\u0C3F.");
+      const by = payBy(s);
+      if (!by) throw new Fail(503, "soon", "\u0C15\u0C4A\u0C28\u0C41\u0C17\u0C4B\u0C32\u0C41 \u0C24\u0C4D\u0C35\u0C30\u0C32\u0C4B \u0C2E\u0C4A\u0C26\u0C32\u0C35\u0C41\u0C24\u0C41\u0C02\u0C26\u0C3F.");
       await limit("order", ip, 40, 36e5);
-      await recover(email, s);
+      if (by === "rzp") await recover(email, s);
       if ((await owned(email, s)).includes(v.id)) throw new Fail(409, "owned", "\u0C08 email \u0C24\u0C4B \u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C15\u0C4A\u0C28\u0C4D\u0C28\u0C3E\u0C30\u0C41. Login \u0C05\u0C2F\u0C3F \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
       const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
+      if (by === "upi") {
+        if ((await claims(email)).some((c) => c.season === v.id)) throw new Fail(409, "upiwait", WAIT);
+        const o2 = { id: "upi_" + rid(), email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: false, state: "new", at: Date.now() };
+        await db().setJSON("order/" + o2.id, o2);
+        return json({ upi: { id: s.upiId, name: s.upiName || s.name || "LOKI EXPLAINS" }, order: o2.id, season: v.id, amount: due, title: v.title, email });
+      }
       const r = await rzp(s, "/orders", { amount: due * 100, currency: "INR", receipt: v.id, notes: { item: v.title.slice(0, 200) } });
       const o = { id: r.id, email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: isTest(s), at: Date.now() };
       await db().setJSON("order/" + o.id, o);
@@ -453,6 +469,37 @@ async function publicPost(path, req, ip) {
       const v = HEX.test(b.season) && await get("season/" + b.season);
       if (!v || !v.live) throw new Fail(404, "gone", "\u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C05\u0C2E\u0C4D\u0C2E\u0C15\u0C02\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41.");
       return json(await coupon(b.code, v));
+    }
+    case "upi-paid": {
+      const id = String(b.order || ""), utr = String(b.utr || "").replace(/[\s-]/g, ""), o = /^upi_[0-9a-f]{16}$/.test(id) && await get("order/" + id);
+      if (!o) throw new Fail(404, "bad", "Order \u0C26\u0C4A\u0C30\u0C15\u0C32\u0C47\u0C26\u0C41.");
+      if (o.state === "ok") return json({ state: "ok" });
+      if (o.state === "wait") return json({ state: "wait" });
+      if (!/^\d{12}$/.test(utr)) throw new Fail(400, "utr", "UTR number 12 \u0C05\u0C02\u0C15\u0C46\u0C32\u0C41 \u0C09\u0C02\u0C21\u0C3E\u0C32\u0C3F.");
+      await limit("upi-paid", ip, 20, 36e5);
+      if (!(await db().set("utr/" + utr, id, { onlyIfNew: true })).modified) throw new Fail(409, "dup", "\u0C08 UTR number \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C35\u0C3E\u0C21\u0C3E\u0C30\u0C41. \u0C2E\u0C40 payment \u0C32\u0C4B \u0C09\u0C28\u0C4D\u0C28 number \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
+      const c = { ...o, state: "wait", utr, paidAt: Date.now() };
+      await db().setJSON("order/" + id, c);
+      await db().setJSON(claimKey(o), c);
+      try {
+        const s = await settings(), url = new URL(req.url).origin + "/admin";
+        await limit("upi-mail", "owner", 60, DAY);
+        const t = [`${o.email} Rs ${o.amount} pampanu ani chepparu (${o.title}).`, `UTR: ${utr}`, "Mee bank leda UPI app lo ee dabbu nijanga vachindo chusi, admin lo 'Access ivvandi' nokkandi."];
+        await sendMail(s, s.gmail, `Rs ${o.amount} payment check cheyandi`, t.join("\n\n") + "\n\n" + url, letter(t, "Admin open cheyandi", url));
+      } catch (e) {
+        console.error("owner mail", e.message);
+      }
+      return json({ state: "wait" });
+    }
+    case "upi-status": {
+      const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && await get("order/" + id);
+      return json({ state: o ? o.state : "gone" });
+    }
+    case "open": {
+      const t = await unsign(b.token, "l"), m = await me(req);
+      if (t && m && m.email === t.e) return json({ ok: true });
+      if (!t || !(await db().set("link/" + t.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "link", "\u0C08 link \u0C12\u0C15\u0C38\u0C3E\u0C30\u0C47 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. OTP \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.");
+      return await loginOr(t.e, req);
     }
     case "verify": {
       const s = await settings(), id = String(b.order || ""), pay = String(b.payment || "");
@@ -477,6 +524,7 @@ async function publicPost(path, req, ip) {
       const email = goodEmail(b.email), s = await settings();
       await limit("otp-ask", ip, 30, 36e5);
       await recover(email, s);
+      if (!(await owned(email, s)).length && (await claims(email)).length) throw new Fail(409, "upiwait", WAIT);
       if (!(await owned(email, s)).length)
         throw new Fail(404, "none", "\u0C08 email \u0C24\u0C4B \u0C07\u0C02\u0C15\u0C3E \u0C15\u0C4A\u0C28\u0C32\u0C47\u0C26\u0C41. Payment \u0C1A\u0C47\u0C38\u0C3F\u0C28\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C07\u0C1A\u0C4D\u0C1A\u0C3F\u0C28 email \u0C30\u0C3E\u0C2F\u0C02\u0C21\u0C3F.");
       await sendOtp(email, ip);
@@ -576,8 +624,8 @@ async function adminPost(path, req, url) {
     return json({ ok: true });
   }
   if (path === "admin/thumb") {
-    const buf = await req.arrayBuffer(), h = new Uint8Array(buf.slice(0, 3));
-    if (buf.byteLength > 2e6 || h[0] !== 255 || h[1] !== 216) throw new Fail(400, "bad", "Photo JPEG avvali.");
+    const buf = await req.arrayBuffer(), h2 = new Uint8Array(buf.slice(0, 3));
+    if (buf.byteLength > 2e6 || h2[0] !== 255 || h2[1] !== 216) throw new Fail(400, "bad", "Photo JPEG avvali.");
     const id = rid();
     await media().set("thumb-" + id, buf);
     return json({ thumb: id });
@@ -684,6 +732,12 @@ async function adminPost(path, req, url) {
     set("rzpSecret", /^\w{10,}$/, "Razorpay Key Secret sarigga ledu.");
     set("gmail", /^[^\s@]+@[^\s@]+\.\w+$/, "Gmail address sarigga ledu.");
     set("gmailPass", /^[a-z]{16}$/i, "Gmail App Password 16 aksharalu untundi.");
+    if (b.upiId !== void 0) {
+      const x = String(b.upiId).replace(/\s/g, "");
+      if (x && !/^[\w.-]{2,200}@[a-z][a-z0-9]{1,60}$/i.test(x)) throw new Fail(400, "bad", "UPI ID sarigga ledu. Udaharana: name@okaxis");
+      s.upiId = x;
+    }
+    if (b.upiName !== void 0) s.upiName = String(b.upiName).trim().replace(/[<>"&]/g, "").slice(0, 60);
     if (b.support !== void 0) s.support = b.support ? goodEmail(b.support) : "";
     for (const k of ["refund", "about", "address"]) if (b[k] !== void 0) s[k] = String(b[k]).trim().slice(0, 3e3);
     await db().setJSON("settings", s);
@@ -695,9 +749,9 @@ async function adminPost(path, req, url) {
     if (b.logo && !HEX.test(b.logo)) throw new Fail(400, "bad", "Logo sarigga ledu.");
     const links = (Array.isArray(b.links) ? b.links : []).slice(0, 12).map((l) => ({ label: String(l.label || "").trim().slice(0, 60), url: String(l.url || "").trim().slice(0, 500) })).filter((l) => l.label || l.url);
     for (const l of links) if (!l.label || !/^https:\/\/[^\s"'<>]+$/.test(l.url)) throw new Fail(400, "bad", `Link ki peru, https:// tho address rendu undali: ${l.label || l.url}`);
-    const h = b.hero ? HEX.test(b.hero) && await get("video/" + b.hero) : null;
-    if (b.hero && !(h && h.file && h.season === EX)) throw new Fail(400, "bad", "Paina pettadaniki upload chesina example video enchukondi.");
-    await db().setJSON("settings", { ...s, name, logo: b.logo || s.logo || "", links, hero: h ? h.id : "" });
+    const h2 = b.hero ? HEX.test(b.hero) && await get("video/" + b.hero) : null;
+    if (b.hero && !(h2 && h2.file && h2.season === EX)) throw new Fail(400, "bad", "Paina pettadaniki upload chesina example video enchukondi.");
+    await db().setJSON("settings", { ...s, name, logo: b.logo || s.logo || "", links, hero: h2 ? h2.id : "" });
     return json({ ok: true });
   }
   if (path === "admin/design") {
@@ -809,6 +863,35 @@ async function adminPost(path, req, url) {
     for (const x of (await db().list({ prefix: `devnew/${eh(email)}/` })).blobs) await db().delete(x.key);
     return json({ had });
   }
+  if (path === "admin/claim") {
+    const o = /^upi_[0-9a-f]{16}$/.test(b.id) && await get("order/" + b.id), c = o && await get(claimKey(o));
+    if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
+    const s = await settings(), brand = s.name || "LOKI EXPLAINS";
+    let mailed = true, subject, text, html;
+    if (b.ok === true) {
+      await grant(c, "UPI " + c.utr);
+      await db().setJSON("order/" + o.id, { ...c, state: "ok" });
+      const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
+      const t = [`\u0C2E\u0C40 \u20B9${o.amount} payment confirm \u0C05\u0C2F\u0C3F\u0C02\u0C26\u0C3F. ${o.title} videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C2F\u0C3F.`, "\u0C15\u0C3F\u0C02\u0C26 button \u0C28\u0C4A\u0C15\u0C4D\u0C15\u0C3F\u0C24\u0C47 \u0C28\u0C47\u0C30\u0C41\u0C17\u0C3E login \u0C05\u0C2F\u0C3F videos \u0C1A\u0C42\u0C21\u0C35\u0C1A\u0C4D\u0C1A\u0C41."], end = "\u0C08 button \u0C12\u0C15\u0C38\u0C3E\u0C30\u0C47, 7 \u0C30\u0C4B\u0C1C\u0C41\u0C32 \u0C32\u0C4B\u0C2A\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C2A\u0C02\u0C2A\u0C15\u0C02\u0C21\u0C3F. \u0C24\u0C30\u0C4D\u0C35\u0C3E\u0C24 \u0C07\u0C26\u0C47 email, OTP \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.";
+      subject = `\u0C2E\u0C40 videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C2F\u0C3F - ${brand}`;
+      text = [...t, link, end].join("\n\n");
+      html = letter(t, "Videos \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F", link, end);
+    } else {
+      await db().setJSON("order/" + o.id, { ...o, state: "no", utr: "" });
+      await db().delete("utr/" + c.utr);
+      const t = [`\u0C2E\u0C40\u0C30\u0C41 \u0C2A\u0C02\u0C2A\u0C3F\u0C28 UTR ${c.utr} \u0C24\u0C4B \u20B9${o.amount} payment \u0C2E\u0C3E\u0C15\u0C41 \u0C15\u0C28\u0C3F\u0C2A\u0C3F\u0C02\u0C1A\u0C32\u0C47\u0C26\u0C41.`, "UTR number \u0C38\u0C30\u0C3F\u0C1A\u0C42\u0C38\u0C41\u0C15\u0C41\u0C28\u0C3F website \u0C32\u0C4B \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C02\u0C2A\u0C02\u0C21\u0C3F. \u0C21\u0C2C\u0C4D\u0C2C\u0C41 \u0C15\u0C1F\u0C4D \u0C05\u0C2F\u0C3F \u0C09\u0C02\u0C1F\u0C47 \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C15\u0C1F\u0C4D\u0C1F\u0C15\u0C02\u0C21\u0C3F, \u0C08 email \u0C15\u0C3F payment screenshot \u0C24\u0C4B reply \u0C07\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F."];
+      subject = `\u0C2E\u0C40 payment \u0C15\u0C28\u0C3F\u0C2A\u0C3F\u0C02\u0C1A\u0C32\u0C47\u0C26\u0C41 - ${brand}`;
+      text = [...t, url.origin].join("\n\n");
+      html = letter(t, "Website \u0C24\u0C46\u0C30\u0C35\u0C02\u0C21\u0C3F", url.origin);
+    }
+    await db().delete(claimKey(o));
+    try {
+      await sendMail(s, o.email, subject, text, html);
+    } catch {
+      mailed = false;
+    }
+    return json({ ok: true, mailed, email: o.email });
+  }
   if (path === "admin/grant") {
     const email = goodEmail(b.email), v = HEX.test(b.season) && await get("season/" + b.season);
     if (!v) throw new Fail(404, "gone", "Season enchukondi.");
@@ -838,8 +921,9 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
           coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))),
           me: who && { email: who.email },
-          ready: !!(s.rzpId && s.rzpSecret && s.gmail && s.gmailPass),
-          test: isTest(s),
+          ready: !!payBy(s),
+          upi: payBy(s) === "upi",
+          test: isTest(s) && payBy(s) !== "upi",
           support: s.support || "",
           refund: s.refund || "",
           about: s.about || "",
@@ -859,9 +943,10 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))),
           videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })),
           partSize: PART,
-          settings: { rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
+          settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
           count: sales.filter((x) => !x.test && !x.manual).length,
+          claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon: coupon2, utr, paidAt }) => ({ id, email, title, amount, coupon: coupon2, utr, at: paidAt })),
           sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon: coupon2, payment }) => ({ email, title, amount, at, test, manual, coupon: coupon2, payment }))
         });
       }
@@ -906,3 +991,4 @@ export {
   Shop,
   index_default as default
 };
+//# sourceMappingURL=index.js.map

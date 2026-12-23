@@ -8,6 +8,7 @@ try { if (localStorage.lang === "en") L = "en"; } catch {}
 const sheet = $("#sheet"), play = $("#play");
 function words() {
   const mine = C.site?.words?.[L] || {}, all = { ...window.TEXT[L], ...mine };
+  if (C.upi) for (const k of ["w1p", "w2", "w2p", "a3", "emailHint", "helpP", "terms", "privacy"]) if (!mine[k]) all[k] = all[k + "U"];   // paying by UPI works differently
   T = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, (window.TEXT[L][k] || "").includes("{0}") ? (x) => (v === "-" ? "" : v.replaceAll("{0}", x)) : v === "-" ? "" : v]));   // {0} becomes the price, email or number
   document.documentElement.lang = L;
   $$("[data-t]").forEach((e) => { const v = T[e.dataset.t], off = !v; e.textContent = v; if (e.id !== "testbar") (e.tagName === "SUMMARY" ? e.parentElement : e).hidden = off; });
@@ -109,6 +110,7 @@ function onForm(fn) {
 const ERR = `<p class="err" role="alert"></p>`;
 const mailBox = (v = "") => `<label>${T.email}<small>${T.emailHint}</small><input name="email" type="email" autocomplete="email" inputmode="email" required value="${esc(v)}"></label>`;
 function offer(id) {
+  const w = waiting(); if (w?.season === id && w.sent && C.upi) return upiWait(w);
   const s = season(id); let code = "";
   show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
   if ($("#had")) $("#had").onclick = () => login();
@@ -133,6 +135,12 @@ const loadRzp = () => (rzpJs ||= new Promise((ok, no) => {
 }));
 async function buy(id, email, code) {
   let o;
+  if (C.upi) {
+    try { o = await api("order", { season: id, email, coupon: code }); }
+    catch (e) { if (e.code === "owned") { login(email, e.message); return; } throw e; }
+    if (o.upi) return upiPay(o);
+    throw new Error(T.err_server);
+  }
   try { [o] = await Promise.all([api("order", { season: id, email, coupon: code }), window.Razorpay ? 0 : loadRzp()]); }
   catch (e) { if (e.code === "owned") { login(email, e.message); return; } throw e; }
   // Razorpay draws over the page, so the sheet (top layer) has to close first.
@@ -144,6 +152,56 @@ async function buy(id, email, code) {
     handler: (r) => paid(id, o.email, { order: r.razorpay_order_id, payment: r.razorpay_payment_id, signature: r.razorpay_signature }),
   });
   pay.open();
+}
+/* ---------- UPI: pay the owner directly, send the UTR, wait for approval ---------- */
+const waiting = (o) => { try { if (o === null) localStorage.removeItem("upi"); else if (o) localStorage.upi = JSON.stringify(o); return JSON.parse(localStorage.upi || "null"); } catch { return null; } };
+let qrJs;
+const loadQr = () => (qrJs ||= new Promise((ok) => { const s = document.createElement("script"); s.src = "qr.js"; s.onload = () => ok(true); s.onerror = () => { qrJs = null; s.remove(); ok(false); }; document.head.append(s); }));
+async function upiPay(o) {
+  const url = `upi://pay?pa=${encodeURIComponent(o.upi.id).replace("%40", "@")}&pn=${encodeURIComponent(o.upi.name)}&am=${o.amount}.00&cu=INR&tn=${encodeURIComponent(o.title.replace(/[^\w ]/g, "").trim().slice(0, 40) || "Season")}`;
+  const phone = /Android|iPhone|iPad/.test(navigator.userAgent);
+  await loadQr(); let qr = "";
+  try { const q = window.qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }); } catch {}
+  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${phone ? `<a class="go" href="${esc(url)}">${T.uApp}</a><p class="hint">${T.uAppP}</p>` : ""}${qr ? `<div role="img" aria-label="UPI QR" style="width:220px;max-width:100%;justify-self:center;background:#fff;border-radius:8px;overflow:hidden">${qr}</div>` : ""}<p>${T.uId}<br><b>${esc(o.upi.id)}</b><br><small>${esc(o.upi.name)}</small></p><button class="lnk" id="uc" type="button">${T.uCopy}</button>
+    <form><h3>${T.uDone}</h3><label>${T.uUtr}<small>${T.uUtrP}</small><input name="utr" inputmode="numeric" autocomplete="off" maxlength="16" required></label><p class="hint">${esc(T.uTo(o.email))}</p>${ERR}<button class="go">${T.uSend}</button></form>`);
+  $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("p b", sheet)); } };
+  onForm(async (d) => {
+    if (!/^\d{12}$/.test(d.utr.replace(/[\s-]/g, ""))) throw new Error(T.err_utr);
+    const r = await api("upi-paid", { order: o.order, utr: d.utr }), w = { ...o, sent: true };
+    waiting(w); r.state === "ok" ? upiOk(w) : upiWait(w);
+  });
+}
+function upiWait(w) {
+  show(`<h2 id="sheetT">${T.uWaitH}</h2><p class="good">${T.uWaitP}</p><p>${esc(T.uWaitM(w.email))}</p><p id="uw" class="hint">${T.uWaitN}</p>`);
+  const me = $("#uw");
+  const look = async () => { if (!me.isConnected) return; if (!document.hidden && (await upiCheck(w))) return; setTimeout(look, 8000); };
+  look();
+}
+// Shows the result once the owner has decided. Returns false while there is none yet.
+async function upiCheck(w) {
+  let r; try { r = await api("upi-status", { order: w.order }); } catch { return false; }
+  if (r.state === "wait") return false;
+  waiting(null);
+  if (r.state === "ok") upiOk(w);
+  else if (r.state === "no") { show(`<h2 id="sheetT">${T.uNoH}</h2><p>${T.uNoP}</p>${C.site?.wa ? `<a class="go" href="https://wa.me/${esc(C.site.wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}<button class="${C.site?.wa ? "lnk" : "go"}" id="ua">${T.uNoB}</button>`); $("#ua").onclick = () => upiPay(w); }
+  else if (sheet.open) sheet.close();
+  return true;
+}
+async function upiOk(w) {
+  want = w.season; waiting(null);
+  if (C.me?.email === w.email) return done();
+  show(`<h2 id="sheetT">${T.uOkH}</h2><p class="good">${esc(T.uOkP(w.email))}</p><button class="go" id="lg">${T.uOkB}</button><p class="err" role="alert"></p>`);
+  $("#lg").onclick = async (e) => { const b = e.currentTarget; b.disabled = true; try { await api("otp", { email: w.email }); otp(w.email); } catch (x) { $(".err", sheet).textContent = x.message; b.disabled = false; } };
+}
+// The button in the approval email lands here.
+async function opened() {
+  const token = (/^#open=([\w.-]+)$/.exec(location.hash) || [])[1]; if (!token) return false;
+  history.replaceState(null, "", location.pathname);
+  let t = {}; try { t = JSON.parse(atob(token.split(".")[0].replace(/-/g, "+").replace(/_/g, "/"))); } catch {}
+  want = t.s || null; waiting(null);
+  show(`<h2 id="sheetT">${T.busy}</h2>`);
+  try { await after(await api("open", { token })); } catch (e) { login(t.e || "", e.message); }
+  return true;
 }
 async function paid(id, email, proof) {
   want = id;
@@ -223,5 +281,5 @@ function page() {
   const text = { about: C.about || T.about, terms: T.terms, privacy: T.privacy, refund: C.refund || T.empty, contact: [C.support, C.address].filter(Boolean).join("\n\n") || T.empty }[k];
   show(`<h2 id="sheetT">${T["p" + k[0].toUpperCase() + k.slice(1)]}</h2><p class="pre">${esc(text)}</p>${k === "contact" && C.support ? `<a class="go" href="mailto:${esc(C.support)}">${esc(C.support)}</a>` : ""}`);
 }
-addEventListener("hashchange", page);
-words(); if (C.site?.colors) window.THEME(C.site.colors); load().then(page);
+addEventListener("hashchange", () => { opened(); page(); });
+words(); if (C.site?.colors) window.THEME(C.site.colors); load().then(async () => { if (await opened()) return; page(); const w = waiting(); if (w?.sent && !sheet.open) upiCheck(w); });

@@ -48,10 +48,11 @@ function open(id) { where = id; id ? group(id) : home(); scrollTo(0, 0); }
 
 function home() {
   where = null;
-  const s = D.settings, pay = s.rzpId && s.hasRzpSecret, mail = s.gmail && s.hasGmailPass, live = D.seasons.some((x) => x.live && inGroup(x.id).some((v) => v.ready));
-  const todo = [[inGroup("examples").length, "Example videos pettandi", "examples"], [D.seasons.some((x) => x.live), "Season 1 dhara pettandi, website lo chupinchandi", D.seasons[0] ? "es" : "new"], [live, "Season lo videos upload cheyandi", D.seasons[0]?.id || "new"], [pay, "Razorpay keys pettandi (dabbu mee bank ki ravadaniki)", "set"], [mail, "Gmail App Password pettandi (OTP velladaniki)", "set"], [s.refund && s.support, "Refund rules, help email rayandi", "set"], [s.backup, "Backup code teesukondi (password marchipothe pani kostundi)", "sec"]];
+  const s = D.settings, pay = s.upiId || (s.rzpId && s.hasRzpSecret), mail = s.gmail && s.hasGmailPass, live = D.seasons.some((x) => x.live && inGroup(x.id).some((v) => v.ready));
+  const todo = [[inGroup("examples").length, "Example videos pettandi", "examples"], [D.seasons.some((x) => x.live), "Season 1 dhara pettandi, website lo chupinchandi", D.seasons[0] ? "es" : "new"], [live, "Season lo videos upload cheyandi", D.seasons[0]?.id || "new"], [pay, "UPI ID leda Razorpay keys pettandi (dabbu mee bank ki ravadaniki)", "set"], [mail, "Gmail App Password pettandi (OTP velladaniki)", "set"], [s.refund && s.support, "Refund rules, help email rayandi", "set"], [s.backup, "Backup code teesukondi (password marchipothe pani kostundi)", "sec"]];
   $("#tb").textContent = s.test ? "Test mode: customers nijamaina dabbu kattaru. Ready ayyaka live keys pettandi." : "";
   $("#app").innerHTML = `${todo.every((t) => t[0]) ? "" : `<div class="box"><h2>Meeru cheyalsinavi</h2><ol class="todo">${todo.map(([ok, t, go]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${t}</span><b>Ayyindi</b>` : `<button class="lnk" data-go="${go}">${t}</button>`}</li>`).join("")}</ol></div>`}
+  ${D.claims.length || s.payBy === "upi" ? `<div class="box" id="cl"><h2>Confirm cheyalsina payments${D.claims.length ? ` (${D.claims.length})` : ""}</h2>${D.claims.length ? `<p class="warn">Mundu mee bank leda UPI app lo dabbu vachindo, UTR kalisinda chudandi. Screenshot ni nammakandi.</p>` : "<p>Ippudu emi levu.</p>"}${D.claims.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${esc(x.title)}${x.coupon ? ", " + esc(x.coupon) : ""}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><button class="go" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><div class="acts"><button class="lnk del" data-no="${x.id}">Dabbu raaledu</button></div></div>`).join("")}<p class="msg" id="cm" role="status"></p><button class="lnk" id="cr">Refresh</button></div>` : ""}
   <div class="box"><p class="big">${rs(D.total)}</p><p>${D.count} sales</p></div>
   <div class="box"><h2>Example videos</h2><p>Website paina free ga kanipistayi.</p><button class="card" data-go="examples"><b>${inGroup("examples").length} videos</b><em>Open</em></button></div>
   <div class="box"><h2>Seasons</h2><p>Prathi season ki oka dhara. Kattina vallaki aa season lo anni videos open avutayi.</p>
@@ -59,7 +60,10 @@ function home() {
   <button class="go" data-go="new">Kotha season pettandi</button><p class="msg" id="lm" role="status"></p></div>
   <div class="box"><h2>Website ni maarchandi</h2><button class="card" data-go="look"><b>Peru, logo, links, paina video</b><em>Open</em></button><button class="card" data-go="words"><b>Prathi maata (Telugu, English)</b><em>Open</em></button><button class="card" data-go="colors"><b>Rangulu</b><em>Open</em></button><button class="card" data-go="parts"><b>Sections</b><em>Open</em></button><button class="card" data-go="extra"><b>Offer line, WhatsApp</b><em>Open</em></button><button class="card" data-go="coupons"><b>Coupon codes</b><em>${D.coupons.length || "Open"}</em></button></div>
   <details id="set"><summary>Settings</summary>
-   <form id="fs"><h3>Dabbu (Razorpay)</h3>
+   <form id="fs"><h3>Dabbu (UPI, Razorpay lekunda)</h3>
+    <label>Mee UPI ID<small>Customers ki kanipistundi, dabbu ikkadike vastundi. Oka akshara kuda tappu lekunda chudandi. Khaaliga unte UPI off. Razorpay live keys pettagane Razorpay vaadutundi.</small><input name="upiId" value="${esc(s.upiId)}" placeholder="name@okaxis" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+    <label>UPI lo unna mee peru<small>Customer payment app lo kanipinche peru.</small><input name="upiName" value="${esc(s.upiName)}" maxlength="60" autocomplete="off"></label>
+    <h3>Dabbu (Razorpay)</h3>
     <label>Razorpay Key ID<input name="rzpId" value="${esc(s.rzpId)}" placeholder="rzp_live_..." autocomplete="off" autocapitalize="off"></label>
     <label>Razorpay Key Secret<small>${s.hasRzpSecret ? "Save ayyindi. Maarchadaniki matrame rayandi." : "Razorpay Dashboard lo API Keys daggara untundi."}</small><input name="rzpSecret" type="password" autocomplete="off"></label>
     <h3>OTP (Gmail)</h3>
@@ -82,6 +86,16 @@ function home() {
    <form id="fg"><h3>Free access</h3><p class="hint">Website bayata dabbu kattina vallaki leda friends ki.</p><label>Email<input name="email" type="email" required></label><label>Season<select name="season" required>${D.seasons.map((v) => `<option value="${v.id}">${esc(v.title)}</option>`).join("")}</select></label>${MSG}<button class="go">Access ivvandi</button></form></details>
   <div class="box"><h2>Sales</h2>${D.sales.length ? `<label>Vetakandi<small>Email leda Payment ID</small><input id="sq" type="search" autocapitalize="off"></label>` : ""}<div>${D.sales.map((x) => `<div class="sale"><span>${esc(x.email)}<br><small>${esc(x.title)}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}${x.payment ? `<br>${esc(x.payment)}` : ""}</small></span><b>${x.coupon ? `<small>${esc(x.coupon)}</small> ` : ""}${x.manual ? "Free" : rs(x.amount)}${x.test ? " (test)" : ""}</b></div>`).join("") || "<p>Inka sales levu.</p>"}</div></div>`;
   document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { const g = b.dataset.go; if (g === "new") editSeason(); else if (g === "es") editSeason(D.seasons[0]); else if (g === "look") editLook(); else if (g === "words") editWords(); else if (g === "colors") editColors(); else if (g === "parts") editParts(); else if (g === "extra") editExtra(); else if (g === "coupons") editCoupons(); else if (g === "set" || g === "sec") { $("#" + g).open = true; $("#" + g).scrollIntoView(); } else open(g); }));
+  const decide = (q, ok, ask) => document.querySelectorAll(q).forEach((b) => (b.onclick = async () => {
+    const x = D.claims.find((y) => y.id === b.dataset[ok ? "ok" : "no"]); if (!confirm(ask(x))) return;
+    document.querySelectorAll("#cl button").forEach((y) => (y.disabled = true));
+    let c, t;
+    try { const r = await api("admin/claim", { id: x.id, ok }); c = r.mailed ? "good" : "err"; t = ok ? (r.mailed ? `Access ichcharu. ${r.email} ki link vellindi.` : `Access ichcharu, kaani email vellaledu. ${r.email} tho OTP login avvamani customer ki cheppandi.`) : r.mailed ? `${r.email} ki 'payment kanipinchaledu' ani email vellindi.` : "Teesesaru, kaani customer ki email vellaledu."; } catch (e) { c = "err"; t = e.message; }
+    await start(); const m = $("#cm"); if (m) { m.className = "msg " + c; m.textContent = t; $("#cl").scrollIntoView(); } else alert(t);
+  }));
+  decide("[data-ok]", true, (x) => `Mee account lo ${rs(x.amount)} vachinda? UTR ${x.utr} kalisinda?`);
+  decide("[data-no]", false, (x) => `${x.email} payment raaledu ani email pampala?`);
+  if ($("#cr")) $("#cr").onclick = start;
   document.querySelectorAll("[data-es]").forEach((b) => (b.onclick = () => editSeason(D.seasons.find((x) => x.id === b.dataset.es))));
   document.querySelectorAll("[data-tk]").forEach((b) => (b.onchange = async () => {
     const x = D.seasons.find((y) => y.id === b.dataset.tk), on = b.checked, y0 = scrollY; b.disabled = true;

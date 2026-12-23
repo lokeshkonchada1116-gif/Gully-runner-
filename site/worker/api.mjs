@@ -106,6 +106,13 @@ async function adminSession(v) { return { "set-cookie": cookie("a", await sign({
 const PAGES = {"refund": "కింది సందర్భాల్లో payment చేసిన 7 రోజుల్లో మాకు message చేయండి (Contact page చూడండి):\n1. ఒకే season కి రెండుసార్లు payment అయితే\n2. Payment అయినా videos open కాకపోతే, మేం కూడా సరిచేయలేకపోతే\n\nవివరాలు చూసి, మీరు payment చేసిన account కే డబ్బు తిరిగి పంపిస్తాం. Bank ని బట్టి డబ్బు రావడానికి 5 నుంచి 7 పని దినాలు పట్టవచ్చు.\n\nఇది digital course. Videos open అయ్యాక, నచ్చలేదని refund ఇవ్వలేము.\n\nRefund within 7 days if you were charged twice, or if the videos do not open and we cannot fix it. No refund after the videos have opened.", "about": "నేను Lokesh Konchada. LOKI EXPLAINS లో science విషయాలను 3D videos తో తెలుగులో చెబుతాను. అలాంటి videos ఎలా చేయాలో ఈ website లో మొదటి నుంచి నేర్పిస్తాను.", "address": "Lokesh Konchada\nLOKI EXPLAINS\nVizianagaram, Andhra Pradesh 535218\n\nInstagram: @loki_explains03"};
 const settings = async () => ({ ...PAGES, ...((await get("settings")) || {}) });
 const isTest = (s) => (s.rzpId || "").startsWith("rzp_test_");
+// UPI: customers pay the owner's own UPI ID and the owner approves each payment. Live Razorpay keys take over from it.
+const payBy = (s) => { const r = s.rzpId && s.rzpSecret; return !s.gmail || !s.gmailPass ? "" : r && !(isTest(s) && s.upiId) ? "rzp" : s.upiId ? "upi" : ""; };
+const claims = async (email) => (await Promise.all((await db().list({ prefix: "claim/" + (email ? eh(email) + "/" : "") })).blobs.map((b) => get(b.key)))).filter(Boolean);
+const claimKey = (o) => `claim/${eh(o.email)}/${o.id}`;
+const WAIT = "మీ payment వివరాలు అందాయి. చూసి confirm చేయగానే email వస్తుంది. మళ్లీ కట్టకండి.";
+const h = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const letter = (lines, btn, url, after = "") => `<div style="font-family:sans-serif;max-width:440px;color:#0b1550;font-size:16px;line-height:1.5">${lines.map((l) => `<p>${h(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${h(url)}" style="background:#ffc21a;color:#0b1550;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:8px;display:inline-block">${h(btn)}</a></p>${after ? `<p style="color:#667;font-size:14px">${h(after)}</p>` : ""}</div>`;
 function mailer(s) {
   if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email ఇంకా set చేయలేదు.");
   const opt = env("TEST_SMTP_PORT")
@@ -116,7 +123,7 @@ function mailer(s) {
 async function sendMail(s, to, subject, text, html) {
   const t = mailer(s);
   try { await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html }); }
-  catch (e) { console.error("mail failed", e.code || e.name); throw new Fail(502, "mail", "OTP email వెళ్లలేదు. కొంతసేపు ఆగి మళ్లీ ప్రయత్నించండి."); }
+  catch (e) { console.error("mail failed", e.code || e.name); throw new Fail(502, "mail", "Email వెళ్లలేదు. కొంతసేపు ఆగి మళ్లీ ప్రయత్నించండి."); }
 }
 async function rzp(s, path, body) {
   const r = await fetch((env("TEST_RZP_URL") || "https://api.razorpay.com") + "/v1" + path, {
@@ -247,11 +254,18 @@ async function publicPost(path, req, ip) {
       const s = await settings(), m = await me(req), email = m ? m.email : goodEmail(b.email);
       const v = HEX.test(b.season) && (await get("season/" + b.season));
       if (!v || !v.live || !(await videos()).some((x) => x.season === v.id && ready(x))) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
-      if (!s.rzpId || !s.rzpSecret || !s.gmail || !s.gmailPass) throw new Fail(503, "soon", "కొనుగోలు త్వరలో మొదలవుతుంది.");
+      const by = payBy(s);
+      if (!by) throw new Fail(503, "soon", "కొనుగోలు త్వరలో మొదలవుతుంది.");
       await limit("order", ip, 40, 3600e3);
-      await recover(email, s);
+      if (by === "rzp") await recover(email, s);
       if ((await owned(email, s)).includes(v.id)) throw new Fail(409, "owned", "ఈ email తో ఈ season ఇప్పటికే కొన్నారు. Login అయి చూడండి.");
       const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
+      if (by === "upi") {
+        if ((await claims(email)).some((c) => c.season === v.id)) throw new Fail(409, "upiwait", WAIT);
+        const o = { id: "upi_" + rid(), email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: false, state: "new", at: Date.now() };
+        await db().setJSON("order/" + o.id, o);
+        return json({ upi: { id: s.upiId, name: s.upiName || s.name || "LOKI EXPLAINS" }, order: o.id, season: v.id, amount: due, title: v.title, email });
+      }
       const r = await rzp(s, "/orders", { amount: due * 100, currency: "INR", receipt: v.id, notes: { item: v.title.slice(0, 200) } });
       const o = { id: r.id, email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: isTest(s), at: Date.now() };
       await db().setJSON("order/" + o.id, o);
@@ -263,6 +277,35 @@ async function publicPost(path, req, ip) {
       const v = HEX.test(b.season) && (await get("season/" + b.season));
       if (!v || !v.live) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
       return json(await coupon(b.code, v));
+    }
+    case "upi-paid": {   // the customer says they paid; nothing opens until the owner approves
+      const id = String(b.order || ""), utr = String(b.utr || "").replace(/[\s-]/g, ""), o = /^upi_[0-9a-f]{16}$/.test(id) && (await get("order/" + id));
+      if (!o) throw new Fail(404, "bad", "Order దొరకలేదు.");
+      if (o.state === "ok") return json({ state: "ok" });
+      if (o.state === "wait") return json({ state: "wait" });
+      if (!/^\d{12}$/.test(utr)) throw new Fail(400, "utr", "UTR number 12 అంకెలు ఉండాలి.");
+      await limit("upi-paid", ip, 20, 3600e3);
+      if (!(await db().set("utr/" + utr, id, { onlyIfNew: true })).modified) throw new Fail(409, "dup", "ఈ UTR number ఇప్పటికే వాడారు. మీ payment లో ఉన్న number చూడండి.");
+      const c = { ...o, state: "wait", utr, paidAt: Date.now() };
+      await db().setJSON("order/" + id, c);
+      await db().setJSON(claimKey(o), c);
+      try {
+        const s = await settings(), url = new URL(req.url).origin + "/admin";
+        await limit("upi-mail", "owner", 60, DAY);
+        const t = [`${o.email} Rs ${o.amount} pampanu ani chepparu (${o.title}).`, `UTR: ${utr}`, "Mee bank leda UPI app lo ee dabbu nijanga vachindo chusi, admin lo 'Access ivvandi' nokkandi."];
+        await sendMail(s, s.gmail, `Rs ${o.amount} payment check cheyandi`, t.join("\n\n") + "\n\n" + url, letter(t, "Admin open cheyandi", url));
+      } catch (e) { console.error("owner mail", e.message); }
+      return json({ state: "wait" });
+    }
+    case "upi-status": {
+      const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && (await get("order/" + id));
+      return json({ state: o ? o.state : "gone" });
+    }
+    case "open": {   // the button in the approval email: logs in once without an OTP
+      const t = await unsign(b.token, "l"), m = await me(req);
+      if (t && m && m.email === t.e) return json({ ok: true });
+      if (!t || !(await db().set("link/" + t.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "link", "ఈ link ఒకసారే పనిచేస్తుంది. OTP తో login అవ్వండి.");
+      return await loginOr(t.e, req);
     }
     case "verify": {
       const s = await settings(), id = String(b.order || ""), pay = String(b.payment || "");
@@ -283,6 +326,7 @@ async function publicPost(path, req, ip) {
       const email = goodEmail(b.email), s = await settings();
       await limit("otp-ask", ip, 30, 3600e3);
       await recover(email, s);
+      if (!(await owned(email, s)).length && (await claims(email)).length) throw new Fail(409, "upiwait", WAIT);
       if (!(await owned(email, s)).length)
         throw new Fail(404, "none", "ఈ email తో ఇంకా కొనలేదు. Payment చేసినప్పుడు ఇచ్చిన email రాయండి.");
       await sendOtp(email, ip);
@@ -461,6 +505,12 @@ async function adminPost(path, req, url) {
     set("rzpSecret", /^\w{10,}$/, "Razorpay Key Secret sarigga ledu.");
     set("gmail", /^[^\s@]+@[^\s@]+\.\w+$/, "Gmail address sarigga ledu.");
     set("gmailPass", /^[a-z]{16}$/i, "Gmail App Password 16 aksharalu untundi.");
+    if (b.upiId !== undefined) {
+      const x = String(b.upiId).replace(/\s/g, "");
+      if (x && !/^[\w.-]{2,200}@[a-z][a-z0-9]{1,60}$/i.test(x)) throw new Fail(400, "bad", "UPI ID sarigga ledu. Udaharana: name@okaxis");
+      s.upiId = x;
+    }
+    if (b.upiName !== undefined) s.upiName = String(b.upiName).trim().replace(/[<>"&]/g, "").slice(0, 60);
     if (b.support !== undefined) s.support = b.support ? goodEmail(b.support) : "";
     for (const k of ["refund", "about", "address"]) if (b[k] !== undefined) s[k] = String(b[k]).trim().slice(0, 3000);
     await db().setJSON("settings", s);
@@ -563,6 +613,27 @@ async function adminPost(path, req, url) {
     for (const x of (await db().list({ prefix: `devnew/${eh(email)}/` })).blobs) await db().delete(x.key);
     return json({ had });
   }
+  if (path === "admin/claim") {   // the owner checked the bank: open the season and email a login button, or turn it down
+    const o = /^upi_[0-9a-f]{16}$/.test(b.id) && (await get("order/" + b.id)), c = o && (await get(claimKey(o)));
+    if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
+    const s = await settings(), brand = s.name || "LOKI EXPLAINS";
+    let mailed = true, subject, text, html;
+    if (b.ok === true) {
+      await grant(c, "UPI " + c.utr);
+      await db().setJSON("order/" + o.id, { ...c, state: "ok" });
+      const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
+      const t = [`మీ ₹${o.amount} payment confirm అయింది. ${o.title} videos open అయ్యాయి.`, "కింద button నొక్కితే నేరుగా login అయి videos చూడవచ్చు."], end = "ఈ button ఒకసారే, 7 రోజుల లోపు పనిచేస్తుంది. దీన్ని ఎవరికీ పంపకండి. తర్వాత ఇదే email, OTP తో login అవ్వండి.";
+      subject = `మీ videos open అయ్యాయి - ${brand}`; text = [...t, link, end].join("\n\n"); html = letter(t, "Videos చూడండి", link, end);
+    } else {
+      await db().setJSON("order/" + o.id, { ...o, state: "no", utr: "" });
+      await db().delete("utr/" + c.utr);
+      const t = [`మీరు పంపిన UTR ${c.utr} తో ₹${o.amount} payment మాకు కనిపించలేదు.`, "UTR number సరిచూసుకుని website లో మళ్లీ పంపండి. డబ్బు కట్ అయి ఉంటే మళ్లీ కట్టకండి, ఈ email కి payment screenshot తో reply ఇవ్వండి."];
+      subject = `మీ payment కనిపించలేదు - ${brand}`; text = [...t, url.origin].join("\n\n"); html = letter(t, "Website తెరవండి", url.origin);
+    }
+    await db().delete(claimKey(o));
+    try { await sendMail(s, o.email, subject, text, html); } catch { mailed = false; }
+    return json({ ok: true, mailed, email: o.email });
+  }
   if (path === "admin/grant") {
     const email = goodEmail(b.email), v = HEX.test(b.season) && (await get("season/" + b.season));
     if (!v) throw new Fail(404, "gone", "Season enchukondi.");
@@ -590,7 +661,7 @@ export default async (req, context) => {
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
           seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
-          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), me: who && { email: who.email }, ready: !!(s.rzpId && s.rzpSecret && s.gmail && s.gmailPass), test: isTest(s), support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
+          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
         });
       }
       if (path === "admin/data") {
@@ -600,8 +671,9 @@ export default async (req, context) => {
         const sales = (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => b.at - a.at);
         return json({
           admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
-          settings: { rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
+          settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
+          claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon, utr, paidAt }) => ({ id, email, title, amount, coupon, utr, at: paidAt })),
           sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon, payment }) => ({ email, title, amount, at, test, manual, coupon, payment })),
         });
       }
