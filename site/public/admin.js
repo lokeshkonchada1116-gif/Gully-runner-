@@ -202,7 +202,7 @@ function group(id) {
   ${ex ? `<form id="fy"><label>YouTube, Instagram video links<small>Okko line lo okko link. Okesari 50 varaku. Upload avasaram ledu, idi easy.</small><textarea name="links" rows="4" placeholder="https://youtube.com/shorts/..." required></textarea></label>${MSG}<button class="go">Links add cheyandi</button></form><p><b>Leda phone nunchi upload cheyandi:</b></p>` : ""}
   <label class="pick">${ex ? "Videos enchukondi" : "Kotha videos add cheyandi"}<small>Okesari chala videos enchukovachu. MP4 best.</small><input id="files" type="file" accept="video/*" multiple></label>
   <div id="up" hidden><progress max="1" value="0"></progress><p class="msg" id="um" role="status"></p></div><p class="msg" id="lm" role="status"></p></div>
-  <div class="box">${a.map((v, i) => `<div class="item"><span class="pic">${v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="">` : ""}</span><div><b>${i + 1}. ${esc(v.title)}</b><div><span class="st ${v.ready ? "on" : "no"}">${v.ready ? (ex || s.live ? "Website lo undi" : "Ready, season daachi undi") : v.size || v.yt || v.ig ? "Daachi undi" : "Video inka ledu"}</span>${!ex && v.free ? ", free sample" : ""}${v.yt ? ", YouTube" : v.ig ? ", Instagram" : ""}</div><div class="acts"><button class="lnk" data-ed="${v.id}">${v.size || v.yt || v.ig ? "Edit" : "Video pettandi"}</button>${i ? `<button class="lnk" data-up="${i}">Paiki</button>` : ""}<button class="lnk" data-rm="${v.id}">Delete</button></div></div></div>`).join("") || "<p>Inka videos levu. Paina enchukondi.</p>"}</div>`;
+  <div class="box">${a.map((v, i) => `<div class="item"><span class="pic">${v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="">` : ""}</span><div><b>${i + 1}. ${esc(v.title)}</b><div><span class="st ${v.ready ? "on" : "no"}">${v.ready ? (ex || s.live ? "Website lo undi" : "Meeru ee season ni daacharu") : v.size || v.yt || v.ig ? "Daachi undi" : "Video inka ledu"}</span>${!ex && v.free ? ", free sample" : ""}${v.yt ? ", YouTube" : v.ig ? ", Instagram" : ""}</div><div class="acts"><button class="lnk" data-ed="${v.id}">${v.size || v.yt || v.ig ? "Edit" : "Video pettandi"}</button>${i ? `<button class="lnk" data-up="${i}">Paiki</button>` : ""}<button class="lnk" data-rm="${v.id}">Delete</button></div></div></div>`).join("") || "<p>Inka videos levu. Paina enchukondi.</p>"}</div>`;
   $("#bk").onclick = () => { if (!busy || confirm("Upload aagipothundi. Venakki vellala?")) { busy = false; open(null); } };
   if (ex) form($("#fy"), async (d) => { const r = await api("admin/links", { links: d.get("links") }); await start(); const m = $("#fy .msg"); m.className = "msg good"; m.textContent = `${r.added} videos add ayyayi.${r.skipped ? ` ${r.skipped} already unnayi.` : ""}`; });
   act("[data-ed]", (b) => { if (!busy) editVideo(D.videos.find((v) => v.id === b.dataset.ed)); });
@@ -212,15 +212,18 @@ function group(id) {
     const files = [...e.target.files], m = $("#um"), p = $("progress"), bad = []; if (!files.length || busy) return;
     e.target.disabled = true; $("#up").hidden = false; let ok = 0;
     for (const [i, f] of files.entries()) {
+      if (inGroup(id).some((v) => v.size === f.size)) { bad.push(`${f.name}: ee video already undi.`); continue; }
       const say = (t, k) => { m.className = "msg"; m.textContent = `${i + 1}/${files.length}: ${f.name}. ${t}`; p.value = (i + k) / files.length; };
       try {
         const u = await upload(f, say);
-        await api("admin/video", { season: id, title: f.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 150) || "Video", live: true, free: ex, file: u.file, thumb: u.thumb }); ok++;
+        await api("admin/video", { season: id, title: niceName(f.name, `${ex ? "Example" : "Lesson"} ${a.length + ok + 1}`), live: true, free: ex, file: u.file, thumb: u.thumb }); ok++;
       } catch (x) { if (x.stop) return; bad.push(`${f.name}: ${x.message}`); }
     }
     await start(); const q = $("#lm"); q.className = bad.length ? "msg err" : "msg good"; q.textContent = `${ok} videos upload ayyayi.${bad.length ? " Kaanivi: " + bad.join(" ") : " Perlu maarchadaniki Edit nokkandi."}`;
   };
 }
+// Phone file names such as 1000143748 or VID_20261223 say nothing to customers.
+const niceName = (n, other) => { const t = n.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").trim(); return /\p{L}{3}/u.test(t.replace(/^(vid|video|img|mov|wa|whatsapp|screen ?recording|inshot|lv|capcut)\b/i, "")) ? t.slice(0, 150) : other; };
 async function upload(file, say) {
   say("Chustunna...", 0);
   const meta = await probe(file); let lock; try { lock = await navigator.wakeLock?.request("screen"); } catch {}

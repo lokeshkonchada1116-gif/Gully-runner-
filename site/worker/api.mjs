@@ -359,6 +359,8 @@ async function adminPost(path, req, url) {
     if (b.thumb && !HEX.test(b.thumb)) throw new Fail(400, "bad", "Photo sarigga ledu.");
     const v = { id: old?.id || rid(), season, title, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, free: !!b.free, file, yt: old?.yt || "", ig: old?.ig || "", duration, thumb: b.thumb || old?.thumb || "", pos: old ? old.pos : nextPos(await videos()) };
     await db().setJSON("video/" + v.id, v);
+    // Uploading a video puts its season on the site by itself, unless the owner chose to hide that season.
+    if (b.file && v.live && season !== EX) { const g = await get("season/" + season); if (g && !g.live && !g.hidden) await db().setJSON("season/" + season, { ...g, live: true }); }
     return json({ id: v.id });
   }
   if (path === "admin/links") {
@@ -384,7 +386,7 @@ async function adminPost(path, req, url) {
     if (!Number.isInteger(mrp) || mrp < price || mrp > 100000) throw new Fail(400, "bad", "Original price, offer price kante takkuva undakudadu.");
     if (b.ends && !/^\d{4}-\d\d-\d\d$/.test(b.ends)) throw new Fail(400, "bad", "Offer date sarigga ledu.");
     if (b.cover && !HEX.test(b.cover)) throw new Fail(400, "bad", "Photo sarigga ledu.");
-    const v = { id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    const v = { id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
     await db().setJSON("season/" + v.id, v);
     return json({ id: v.id });
   }
