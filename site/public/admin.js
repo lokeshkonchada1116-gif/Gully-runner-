@@ -58,7 +58,7 @@ function home() {
   <div class="box"><h2>Seasons</h2><p>Prathi season ki oka dhara. Kattina vallaki aa season lo anni videos open avutayi.</p>
   ${D.seasons.map((x, i) => `<div class="card"><button data-go="${x.id}"><b>${esc(x.title)}</b><span class="price">${tag(x)}</span>${x.ends ? `<small>${x.over ? "Offer ayipoyindi, ippudu " + rs(x.mrp) : "Offer " + esc(x.ends) + " varaku"}</small>` : ""}<small>${inGroup(x.id).length} videos, <span class="st ${x.live ? "on" : "no"}">${!x.live ? "Daachi undi" : inGroup(x.id).some((v) => v.ready) ? "Website lo undi" : "Videos pettaka kanipistundi"}</span></small></button><label class="chk tick"><input type="checkbox" data-tk="${x.id}" ${x.live ? "checked" : ""}>Website lo chupinchandi</label><div class="acts"><button class="lnk" data-go="${x.id}">Videos pettandi</button><button class="lnk" data-es="${x.id}">Dhara, peru maarchandi</button>${i ? `<button class="lnk" data-su="${i}">Paiki</button>` : ""}</div></div>`).join("")}
   <button class="go" data-go="new">Kotha season pettandi</button><p class="msg" id="lm" role="status"></p></div>
-  <div class="box"><h2>Website ni maarchandi</h2><button class="card" data-go="look"><b>Peru, logo, links, paina video</b><em>Open</em></button><button class="card" data-go="words"><b>Prathi maata (Telugu, English)</b><em>Open</em></button><button class="card" data-go="colors"><b>Rangulu</b><em>Open</em></button><button class="card" data-go="parts"><b>Sections</b><em>Open</em></button><button class="card" data-go="extra"><b>Offer line, WhatsApp</b><em>Open</em></button><button class="card" data-go="coupons"><b>Coupon codes</b><em>${D.coupons.length || "Open"}</em></button></div>
+  <div class="box"><h2>Website ni maarchandi</h2><button class="card" data-go="look"><b>Peru, logo, links, paina video</b><em>Open</em></button><button class="card" data-go="words"><b>Prathi maata (Telugu, English)</b><em>Open</em></button><button class="card" data-go="colors"><b>Rangulu</b><em>Open</em></button><button class="card" data-go="parts"><b>Sections</b><em>Open</em></button><button class="card" data-go="extra"><b>Offer photo, offer line, WhatsApp</b><em>Open</em></button><button class="card" data-go="coupons"><b>Coupon codes</b><em>${D.coupons.length || "Open"}</em></button></div>
   <details id="set"><summary>Settings</summary>
    <form id="fs"><h3>Dabbu (UPI, Razorpay lekunda)</h3>
     <label>Mee UPI ID<small>Customers ki kanipistundi, dabbu ikkadike vastundi. Oka akshara kuda tappu lekunda chudandi. Khaaliga unte UPI off. Razorpay live keys pettagane Razorpay vaadutundi.</small><input name="upiId" value="${esc(s.upiId)}" placeholder="name@okaxis" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
@@ -185,9 +185,12 @@ function editPart(i) {
 /* ---------- offer line and WhatsApp ---------- */
 function editExtra() {
   const b = D.site.banner;
-  page("Offer line, WhatsApp", `<form><h3>Paina offer line</h3><label class="chk"><input name="on" type="checkbox" ${b.on ? "checked" : ""}>Website paina chupinchandi</label><label>Telugu<input name="te" maxlength="200" value="${esc(b.te)}" placeholder="Pandaga offer: Season 1 ₹299 ke"></label><label>English<input name="en" maxlength="200" value="${esc(b.en)}"></label><label>Nokkithe ekkadiki vellali<small>https://... leda #seasons. Khaaliga vadileyavachu.</small><input name="url" autocapitalize="off" value="${esc(b.url)}"></label>
+  page("Offer photo, offer line, WhatsApp", `<form><h3>Offer</h3><label class="chk"><input name="on" type="checkbox" ${b.on ? "checked" : ""}>Website paina chupinchandi</label>
+   <img id="op" src="${esc(b.img)}" alt="" style="max-width:100%;max-height:340px;border-radius:12px;${b.img ? "" : "display:none"}"><label>Offer photo<small>Thumbnail leda poster. Adda photo (16:9) leda square aithe baguntundi. Photo okkate pettina chalu.</small><input name="photo" type="file" accept="image/*"></label>${b.img ? `<label class="chk"><input name="nophoto" type="checkbox">Photo teeseyandi</label>` : ""}
+   <label>Offer line, Telugu<small>Avasaram aithe ne.</small><input name="te" maxlength="200" value="${esc(b.te)}" placeholder="Pandaga offer: Season 1 ₹299 ke"></label><label>Offer line, English<input name="en" maxlength="200" value="${esc(b.en)}"></label><label>Nokkithe ekkadiki vellali<small>https://... leda #seasons. Khaaliga unte, photo nokkithe kone page open avutundi.</small><input name="url" autocapitalize="off" value="${esc(b.url)}"></label>
    <h3>WhatsApp button</h3><label>Mee WhatsApp number<small>Andariki kanipistundi. Khaaliga unte button undadu.</small><input name="wa" type="tel" value="${esc(D.site.wa)}" placeholder="91XXXXXXXXXX"></label>${MSG}<button class="go">Save cheyandi</button></form>`);
-  form($("form"), async (d) => { if (d.get("on") && !d.get("te") && !d.get("en")) throw new Error("Offer line lo text rayandi."); await api("admin/design", { banner: { on: !!d.get("on"), te: d.get("te"), en: d.get("en"), url: d.get("url") }, wa: d.get("wa") }); await refresh(); return saved; });
+  form($("form"), async (d) => { const off = d.get("nophoto") && !d.get("photo")?.size; if (d.get("on") && !d.get("te") && !d.get("en") && !d.get("photo")?.size && (off || !b.img)) throw new Error("Photo pettandi leda offer line rayandi."); const photo = off ? "" : await photoOf(d.get("photo")); await api("admin/design", { banner: { photo, on: !!d.get("on"), te: d.get("te"), en: d.get("en"), url: d.get("url") }, wa: d.get("wa") }); await refresh(); editExtra(); const m = $("form .msg"); m.className = "msg good"; m.textContent = saved || "Save ayyindi."; m.scrollIntoView({ block: "center" }); });
+  $("[name=photo]").onchange = (e) => { const f = e.target.files[0], i = $("#op"); if (f) { i.src = URL.createObjectURL(f); i.style.display = ""; } };
 }
 
 /* ---------- coupons ---------- */
@@ -309,7 +312,7 @@ function editVideo(v) {
 }
 async function shrink(src, w = src.width, h = src.height) {
   const k = Math.min(1, 1280 / Math.max(w, h)), c = document.createElement("canvas"); c.width = w * k; c.height = h * k;
-  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+  const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height);   // white behind see-through PNGs
   return new Promise((r) => c.toBlob(r, "image/jpeg", 0.84));
 }
 // Reads length and one still; also catches files a browser cannot play.

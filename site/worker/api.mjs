@@ -216,7 +216,7 @@ async function seed() {
 const seasons = () => list("season/"), videos = () => list("video/");
 const ready = (v) => v.live && !!(v.file || v.yt || v.ig);
 const look = (s) => ({ name: s.name || "LOKI EXPLAINS", logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg", links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
-  colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" }, banner: s.banner || { on: false, te: "", en: "", url: "" }, wa: s.wa || "",
+  colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" }, banner: { on: false, te: "", en: "", url: "", ...s.banner, img: s.banner?.photo ? `/api/thumb/${s.banner.photo}` : "" }, wa: s.wa || "",
   parts: (s.parts || PARTS.map((id) => ({ id, on: true }))).map((p) => (p.photo ? { ...p, img: `/api/thumb/${p.photo}` } : p)) });
 const pub = (v) => ({ id: v.id, title: v.title, desc: v.desc, duration: v.duration, free: !!v.free, yt: v.yt || "", ig: v.ig || "", thumb: v.thumb ? `/api/thumb/${v.thumb}` : null });
 const nextPos = (a) => Math.max(-1, ...a.map((x) => x.pos)) + 1;
@@ -547,7 +547,8 @@ async function adminPost(path, req, url) {
   if (path === "admin/design") {
     const s = await settings(), t = (x, n) => String(x || "").trim().slice(0, n), url = (x, what) => { x = t(x, 500); if (x && !/^(https:\/\/[^\s"'<>]+|#[a-z0-9-]+)$/.test(x)) throw new Fail(400, "bad", `${what}: link https:// tho modalavvali.`); return x; };
     if (b.colors) { for (const k of ["main", "btn", "bg"]) if (!HEXC.test(b.colors[k])) throw new Fail(400, "bad", "Rangu sarigga ledu."); s.colors = { main: b.colors.main, btn: b.colors.btn, bg: b.colors.bg }; }
-    if (b.banner) s.banner = { on: !!b.banner.on, te: t(b.banner.te, 200), en: t(b.banner.en, 200), url: url(b.banner.url, "Offer line") };
+    if (b.banner?.photo && !HEX.test(b.banner.photo)) throw new Fail(400, "bad", "Photo sarigga ledu.");
+    if (b.banner) s.banner = { photo: b.banner.photo ?? s.banner?.photo ?? "", on: !!b.banner.on, te: t(b.banner.te, 200), en: t(b.banner.en, 200), url: url(b.banner.url, "Offer line") };
     if (b.wa !== undefined) { const n = String(b.wa).replace(/\D/g, ""); if (n && (n.length < 10 || n.length > 15)) throw new Fail(400, "bad", "WhatsApp number 91 tho kalipi rayandi."); s.wa = n.length === 10 ? "91" + n : n; }
     if (b.parts) {
       if (!Array.isArray(b.parts) || b.parts.length > 30 || !PARTS.every((p) => b.parts.some((x) => x.id === p))) throw new Fail(400, "bad", "Sections sarigga levu.");

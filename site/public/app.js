@@ -62,6 +62,8 @@ function draw() {
   make.classList.toggle("own", !!w.hero);
   if (w.hero && hv?.dataset.id !== w.hero.id) { hv?.remove(); $(".short").insertAdjacentHTML("beforeend", `<video data-id="${w.hero.id}" src="/api/stream/${w.hero.id}" ${w.hero.thumb ? `poster="${esc(w.hero.thumb)}"` : ""} autoplay muted loop playsinline></video>`); $(".make video").muted = true; } else if (!w.hero) hv?.remove();
   const first = C.seasons.find((s) => !s.owned) || C.seasons[0];
+  // Offer photo: opens its link, or the season on sale when it has none.
+  if ($("#offimg")) $("#offimg").innerHTML = b.on && b.img ? ((i) => b.url && b.url.replace(/\/$/, "") !== location.origin ? `<a class="offimg" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${i}</a>` : first ? `<button class="offimg" data-buy="${first.id}">${i}</button>` : `<div class="offimg">${i}</div>`)(`<img src="${esc(b.img)}" alt="${esc(bt || first?.title || w.name)}">`) : "";
   $("#deal").innerHTML = first ? `<p class="for">${esc(first.title)}</p>${first.owned ? `<p class="have">${T.have}</p>` : price(first) + till(first)}<p>${T.once}</p>${buyBtn(first)}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
   $("#dock").innerHTML = first && !first.owned ? `<b>${esc(first.title)}</b>${buyBtn(first).replace(/>[^<]*</, `>${C.ready ? T.pay(rs(first.price)) : T.soon}<`)}` : ""; $("#dock").hidden = !first || first.owned;
   $("#nav").hidden = C.examples.length < 3;

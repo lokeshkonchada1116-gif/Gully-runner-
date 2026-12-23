@@ -410,7 +410,7 @@ var look = /* @__PURE__ */ __name((s) => ({
   logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg",
   links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
   colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" },
-  banner: s.banner || { on: false, te: "", en: "", url: "" },
+  banner: { on: false, te: "", en: "", url: "", ...s.banner, img: s.banner?.photo ? `/api/thumb/${s.banner.photo}` : "" },
   wa: s.wa || "",
   parts: (s.parts || PARTS.map((id) => ({ id, on: true }))).map((p) => p.photo ? { ...p, img: `/api/thumb/${p.photo}` } : p)
 }), "look");
@@ -793,7 +793,8 @@ async function adminPost(path, req, url) {
       for (const k of ["main", "btn", "bg"]) if (!HEXC.test(b.colors[k])) throw new Fail(400, "bad", "Rangu sarigga ledu.");
       s.colors = { main: b.colors.main, btn: b.colors.btn, bg: b.colors.bg };
     }
-    if (b.banner) s.banner = { on: !!b.banner.on, te: t(b.banner.te, 200), en: t(b.banner.en, 200), url: url2(b.banner.url, "Offer line") };
+    if (b.banner?.photo && !HEX.test(b.banner.photo)) throw new Fail(400, "bad", "Photo sarigga ledu.");
+    if (b.banner) s.banner = { photo: b.banner.photo ?? s.banner?.photo ?? "", on: !!b.banner.on, te: t(b.banner.te, 200), en: t(b.banner.en, 200), url: url2(b.banner.url, "Offer line") };
     if (b.wa !== void 0) {
       const n = String(b.wa).replace(/\D/g, "");
       if (n && (n.length < 10 || n.length > 15)) throw new Fail(400, "bad", "WhatsApp number 91 tho kalipi rayandi.");
