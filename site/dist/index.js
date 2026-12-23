@@ -630,6 +630,12 @@ Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.`,
   throw new Fail(404, "none", "Not found");
 }
 __name(publicPost, "publicPost");
+async function accessMail(o, s, url) {
+  const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
+  const t = [`${o.amount ? `\u0C2E\u0C40 \u20B9${o.amount} payment confirm \u0C05\u0C2F\u0C3F\u0C02\u0C26\u0C3F. ` : ""}${o.title} videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C2F\u0C3F.`, "\u0C15\u0C3F\u0C02\u0C26 button \u0C28\u0C4A\u0C15\u0C4D\u0C15\u0C3F\u0C24\u0C47 \u0C28\u0C47\u0C30\u0C41\u0C17\u0C3E login \u0C05\u0C2F\u0C3F videos \u0C1A\u0C42\u0C21\u0C35\u0C1A\u0C4D\u0C1A\u0C41."], end = "\u0C08 button \u0C12\u0C15\u0C38\u0C3E\u0C30\u0C47, 7 \u0C30\u0C4B\u0C1C\u0C41\u0C32 \u0C32\u0C4B\u0C2A\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C2A\u0C02\u0C2A\u0C15\u0C02\u0C21\u0C3F. \u0C24\u0C30\u0C4D\u0C35\u0C3E\u0C24 \u0C07\u0C26\u0C47 email, OTP \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.";
+  return { subject: `\u0C2E\u0C40 videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C2F\u0C3F - ${s.name || "LOKI EXPLAINS"}`, text: [...t, link, end].join("\n\n"), html: letter(t, "Videos \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F", link, end) };
+}
+__name(accessMail, "accessMail");
 async function adminPost(path, req, url) {
   if (path === "admin/part") {
     const up = url.searchParams.get("up"), n = +url.searchParams.get("n");
@@ -886,6 +892,13 @@ async function adminPost(path, req, url) {
     for (const x of (await db().list({ prefix: `devnew/${eh(email)}/` })).blobs) await db().delete(x.key);
     return json({ had });
   }
+  if (path === "admin/resend") {
+    const x = /^\w{6,60}$/.test(b.id) && await get("sale/" + b.id), s = await settings();
+    if (!x || !await get(`own/${eh(x.email)}/${x.season}`)) throw new Fail(404, "gone", "Ee order ki access ledu. Page refresh cheyandi.");
+    const m = await accessMail(x, s, url);
+    await sendMail(s, x.email, m.subject, m.text, m.html);
+    return json({ email: x.email });
+  }
   if (path === "admin/claim") {
     const o = /^upi_[0-9a-f]{16}$/.test(b.id) && await get("order/" + b.id), c = o && await get(claimKey(o));
     if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
@@ -894,11 +907,7 @@ async function adminPost(path, req, url) {
     if (b.ok === true) {
       await grant(c, "UPI " + c.utr);
       await db().setJSON("order/" + o.id, { ...c, state: "ok" });
-      const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
-      const t = [`\u0C2E\u0C40 \u20B9${o.amount} payment confirm \u0C05\u0C2F\u0C3F\u0C02\u0C26\u0C3F. ${o.title} videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C2F\u0C3F.`, "\u0C15\u0C3F\u0C02\u0C26 button \u0C28\u0C4A\u0C15\u0C4D\u0C15\u0C3F\u0C24\u0C47 \u0C28\u0C47\u0C30\u0C41\u0C17\u0C3E login \u0C05\u0C2F\u0C3F videos \u0C1A\u0C42\u0C21\u0C35\u0C1A\u0C4D\u0C1A\u0C41."], end = "\u0C08 button \u0C12\u0C15\u0C38\u0C3E\u0C30\u0C47, 7 \u0C30\u0C4B\u0C1C\u0C41\u0C32 \u0C32\u0C4B\u0C2A\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C2A\u0C02\u0C2A\u0C15\u0C02\u0C21\u0C3F. \u0C24\u0C30\u0C4D\u0C35\u0C3E\u0C24 \u0C07\u0C26\u0C47 email, OTP \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.";
-      subject = `\u0C2E\u0C40 videos open \u0C05\u0C2F\u0C4D\u0C2F\u0C3E\u0C2F\u0C3F - ${brand}`;
-      text = [...t, link, end].join("\n\n");
-      html = letter(t, "Videos \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F", link, end);
+      ({ subject, text, html } = await accessMail(c, s, url));
     } else {
       await db().setJSON("order/" + o.id, { ...o, state: "no", utr: "" });
       await db().delete("utr/" + c.utr);
@@ -970,7 +979,7 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
           count: sales.filter((x) => !x.test && !x.manual).length,
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon: coupon2, utr, paidAt }) => ({ id, email, title, amount, coupon: coupon2, utr, at: paidAt })),
-          sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon: coupon2, payment }) => ({ email, title, amount, at, test, manual, coupon: coupon2, payment }))
+          sales: sales.slice(0, 200).map(({ order, email, title, amount, at, test, manual, coupon: coupon2, payment }) => ({ id: order, email, title, amount, at, test, manual, coupon: coupon2, payment }))
         });
       }
     }

@@ -411,6 +411,12 @@ async function publicPost(path, req, ip) {
   throw new Fail(404, "none", "Not found");
 }
 
+// The email whose button logs the buyer in once and opens what they bought.
+async function accessMail(o, s, url) {
+  const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
+  const t = [`${o.amount ? `మీ ₹${o.amount} payment confirm అయింది. ` : ""}${o.title} videos open అయ్యాయి.`, "కింద button నొక్కితే నేరుగా login అయి videos చూడవచ్చు."], end = "ఈ button ఒకసారే, 7 రోజుల లోపు పనిచేస్తుంది. దీన్ని ఎవరికీ పంపకండి. తర్వాత ఇదే email, OTP తో login అవ్వండి.";
+  return { subject: `మీ videos open అయ్యాయి - ${s.name || "LOKI EXPLAINS"}`, text: [...t, link, end].join("\n\n"), html: letter(t, "Videos చూడండి", link, end) };
+}
 async function adminPost(path, req, url) {
   if (path === "admin/part") {
     const up = url.searchParams.get("up"), n = +url.searchParams.get("n");
@@ -624,6 +630,13 @@ async function adminPost(path, req, url) {
     for (const x of (await db().list({ prefix: `devnew/${eh(email)}/` })).blobs) await db().delete(x.key);
     return json({ had });
   }
+  if (path === "admin/resend") {
+    const x = /^\w{6,60}$/.test(b.id) && (await get("sale/" + b.id)), s = await settings();
+    if (!x || !(await get(`own/${eh(x.email)}/${x.season}`))) throw new Fail(404, "gone", "Ee order ki access ledu. Page refresh cheyandi.");
+    const m = await accessMail(x, s, url);
+    await sendMail(s, x.email, m.subject, m.text, m.html);
+    return json({ email: x.email });
+  }
   if (path === "admin/claim") {   // the owner checked the bank: open the season and email a login button, or turn it down
     const o = /^upi_[0-9a-f]{16}$/.test(b.id) && (await get("order/" + b.id)), c = o && (await get(claimKey(o)));
     if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
@@ -632,9 +645,7 @@ async function adminPost(path, req, url) {
     if (b.ok === true) {
       await grant(c, "UPI " + c.utr);
       await db().setJSON("order/" + o.id, { ...c, state: "ok" });
-      const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
-      const t = [`మీ ₹${o.amount} payment confirm అయింది. ${o.title} videos open అయ్యాయి.`, "కింద button నొక్కితే నేరుగా login అయి videos చూడవచ్చు."], end = "ఈ button ఒకసారే, 7 రోజుల లోపు పనిచేస్తుంది. దీన్ని ఎవరికీ పంపకండి. తర్వాత ఇదే email, OTP తో login అవ్వండి.";
-      subject = `మీ videos open అయ్యాయి - ${brand}`; text = [...t, link, end].join("\n\n"); html = letter(t, "Videos చూడండి", link, end);
+      ({ subject, text, html } = await accessMail(c, s, url));
     } else {
       await db().setJSON("order/" + o.id, { ...o, state: "no", utr: "" });
       await db().delete("utr/" + c.utr);
@@ -685,7 +696,7 @@ export default async (req, context) => {
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon, utr, paidAt }) => ({ id, email, title, amount, coupon, utr, at: paidAt })),
-          sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon, payment }) => ({ email, title, amount, at, test, manual, coupon, payment })),
+          sales: sales.slice(0, 200).map(({ order, email, title, amount, at, test, manual, coupon, payment }) => ({ id: order, email, title, amount, at, test, manual, coupon, payment })),
         });
       }
     }

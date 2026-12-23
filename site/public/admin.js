@@ -84,7 +84,7 @@ function home() {
    <form id="fm"><h3>Customer email marchandi</h3><p class="hint">Customer email tappu ga rasthe leda aa email pothe. Mundu valla Payment ID adigi, kinda Sales lo unna daanitho kalisinda chudandi. Leka pothe vere vallu mosam cheyavachu.</p><label>Paatha email<input name="from" type="email" required></label><label>Kotha email<input name="to" type="email" required></label>${MSG}<button class="go">Email marchandi</button></form>
    <form id="fd"><h3>Devices reset</h3><p class="hint">Customer phone maarchite leda login avvakapothe, valla 2 devices ni teeseyandi. Vallu OTP tho malli login avutaru.</p><label>Customer email<input name="email" type="email" required></label>${MSG}<button class="go">Devices reset cheyandi</button></form>
    <form id="fg"><h3>Free access</h3><p class="hint">Website bayata dabbu kattina vallaki leda friends ki.</p><label>Email<input name="email" type="email" required></label><label>Season<select name="season" required>${D.seasons.map((v) => `<option value="${v.id}">${esc(v.title)}</option>`).join("")}</select></label>${MSG}<button class="go">Access ivvandi</button></form></details>
-  <div class="box"><h2>Sales</h2>${D.sales.length ? `<label>Vetakandi<small>Email leda Payment ID</small><input id="sq" type="search" autocapitalize="off"></label>` : ""}<div>${D.sales.map((x) => `<div class="sale"><span>${esc(x.email)}<br><small>${esc(x.title)}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}${x.payment ? `<br>${esc(x.payment)}` : ""}</small></span><b>${x.coupon ? `<small>${esc(x.coupon)}</small> ` : ""}${x.manual ? "Free" : rs(x.amount)}${x.test ? " (test)" : ""}</b></div>`).join("") || "<p>Inka sales levu.</p>"}</div></div>`;
+  <div class="box"><h2>Sales</h2>${D.sales.length ? `<label>Vetakandi<small>Email leda Payment ID</small><input id="sq" type="search" autocapitalize="off"></label>` : ""}<div>${D.sales.map((x) => `<div class="sale"><span>${esc(x.email)}<br><small>${esc(x.title)}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}${x.payment ? `<br>${esc(x.payment)}` : ""}</small><br><button class="lnk" data-rm="${esc(x.id)}">Email malli pampandi</button><small role="status"></small></span><b>${x.coupon ? `<small>${esc(x.coupon)}</small> ` : ""}${x.manual ? "Free" : rs(x.amount)}${x.test ? " (test)" : ""}</b></div>`).join("") || "<p>Inka sales levu.</p>"}</div></div>`;
   document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { const g = b.dataset.go; if (g === "new") editSeason(); else if (g === "es") editSeason(D.seasons[0]); else if (g === "look") editLook(); else if (g === "words") editWords(); else if (g === "colors") editColors(); else if (g === "parts") editParts(); else if (g === "extra") editExtra(); else if (g === "coupons") editCoupons(); else if (g === "set" || g === "sec") { $("#" + g).open = true; $("#" + g).scrollIntoView(); } else open(g); }));
   const decide = (q, ok, ask) => document.querySelectorAll(q).forEach((b) => (b.onclick = async () => {
     const x = D.claims.find((y) => y.id === b.dataset[ok ? "ok" : "no"]); if (!confirm(ask(x))) return;
@@ -96,6 +96,12 @@ function home() {
   decide("[data-ok]", true, (x) => `Mee account lo ${rs(x.amount)} vachinda? UTR ${x.utr} kalisinda?`);
   decide("[data-no]", false, (x) => `${x.email} payment raaledu ani email pampala?`);
   if ($("#cr")) $("#cr").onclick = start;
+  document.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = async () => {
+    const x = D.sales.find((y) => y.id === b.dataset.rm), m = b.nextElementSibling; if (!confirm(`${x.email} ki videos open chese email pampala?`)) return;
+    b.disabled = true; m.textContent = " Pampistunnam...";
+    try { await api("admin/resend", { id: x.id }); m.textContent = " Email vellindi."; } catch (e) { m.textContent = " " + e.message; }
+    b.disabled = false;
+  }));
   document.querySelectorAll("[data-es]").forEach((b) => (b.onclick = () => editSeason(D.seasons.find((x) => x.id === b.dataset.es))));
   document.querySelectorAll("[data-tk]").forEach((b) => (b.onchange = async () => {
     const x = D.seasons.find((y) => y.id === b.dataset.tk), on = b.checked, y0 = scrollY; b.disabled = true;
