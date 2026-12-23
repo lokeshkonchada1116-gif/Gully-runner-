@@ -1,0 +1,809 @@
+var __defProp = Object.defineProperty;
+var __name = (target, value) => __defProp(target, "name", { value, configurable: true });
+
+// worker/index.js
+import { DurableObject } from "cloudflare:workers";
+
+// worker/store.js
+var sql;
+var CHUNK = 18e5;
+function useStorage(storage) {
+  sql = storage.sql;
+  sql.exec("CREATE TABLE IF NOT EXISTS kv (k TEXT NOT NULL, i INTEGER NOT NULL, v BLOB, PRIMARY KEY (k, i)) WITHOUT ROWID");
+}
+__name(useStorage, "useStorage");
+function getStore({ name }) {
+  const key = /* @__PURE__ */ __name((k) => name + ":" + k, "key");
+  const has = /* @__PURE__ */ __name((k) => sql.exec("SELECT 1 FROM kv WHERE k = ? AND i = 0", key(k)).toArray().length > 0, "has");
+  return {
+    async get(k, { type } = {}) {
+      const rows = sql.exec("SELECT v FROM kv WHERE k = ? ORDER BY i", key(k)).toArray();
+      if (!rows.length) return null;
+      let buf = rows[0].v;
+      if (rows.length > 1) {
+        const all = new Uint8Array(rows.reduce((n, r) => n + r.v.byteLength, 0));
+        let at = 0;
+        for (const r of rows) {
+          all.set(new Uint8Array(r.v), at);
+          at += r.v.byteLength;
+        }
+        buf = all.buffer;
+      }
+      if (type === "arrayBuffer") return buf;
+      const text = new TextDecoder().decode(buf);
+      return type === "json" ? JSON.parse(text) : text;
+    },
+    async set(k, value, { onlyIfNew } = {}) {
+      const buf = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
+      if (onlyIfNew && has(k)) return { modified: false };
+      sql.exec("DELETE FROM kv WHERE k = ?", key(k));
+      for (let i = 0; i === 0 || i * CHUNK < buf.length; i++) sql.exec("INSERT INTO kv (k, i, v) VALUES (?, ?, ?)", key(k), i, buf.slice(i * CHUNK, (i + 1) * CHUNK).buffer);
+      return { modified: true };
+    },
+    setJSON(k, value, o) {
+      return this.set(k, JSON.stringify(value), o);
+    },
+    async delete(k) {
+      sql.exec("DELETE FROM kv WHERE k = ?", key(k));
+    },
+    async list({ prefix = "" } = {}) {
+      const p = key(prefix);
+      return { blobs: sql.exec("SELECT k FROM kv WHERE k >= ? AND k < ? AND i = 0 ORDER BY k", p, p + "\uFFFF").toArray().map((r) => ({ key: r.k.slice(name.length + 1) })) };
+    }
+  };
+}
+__name(getStore, "getStore");
+
+// worker/api.mjs
+import crypto2 from "node:crypto";
+
+// worker/mail.js
+import { connect } from "cloudflare:sockets";
+var b64 = /* @__PURE__ */ __name((s) => {
+  const a = typeof s === "string" ? new TextEncoder().encode(s) : s;
+  let o = "";
+  for (const c of a) o += String.fromCharCode(c);
+  return btoa(o);
+}, "b64");
+var word = /* @__PURE__ */ __name((s) => /^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${b64(s)}?=`, "word");
+var line = /* @__PURE__ */ __name((s) => String(s).replace(/[\r\n]+/g, " "), "line");
+var body = /* @__PURE__ */ __name((type, s) => `Content-Type: ${type}; charset=utf-8\r
+Content-Transfer-Encoding: base64\r
+\r
+${b64(s).replace(/.{76}/g, "$&\r\n")}\r
+`, "body");
+var mail_default = {
+  createTransport: /* @__PURE__ */ __name(({ host, port, secure, auth }) => ({
+    async sendMail({ from, to, subject, text, html }) {
+      const sock = connect({ hostname: host, port }, { secureTransport: secure ? "on" : "off", allowHalfOpen: false });
+      const rd = sock.readable.getReader(), wr = sock.writable.getWriter(), enc = new TextEncoder(), dec = new TextDecoder();
+      let buf = "";
+      const work = (async () => {
+        const reply = /* @__PURE__ */ __name(async (ok) => {
+          for (; ; ) {
+            const m = /^(?:\d{3}-[^\n]*\n)*(\d{3}) [^\n]*\n/.exec(buf);
+            if (m) {
+              buf = buf.slice(m[0].length);
+              if (m[1][0] !== ok) throw Object.assign(new Error("SMTP " + m[1]), { code: "SMTP" + m[1] });
+              return;
+            }
+            const { value, done } = await rd.read();
+            if (done) throw Object.assign(new Error("SMTP closed"), { code: "ECLOSED" });
+            buf += dec.decode(value, { stream: true });
+          }
+        }, "reply");
+        const say = /* @__PURE__ */ __name(async (s, ok) => {
+          await wr.write(enc.encode(s + "\r\n"));
+          await reply(ok);
+        }, "say");
+        await reply("2");
+        await say("EHLO loki-explains", "2");
+        if (auth) await say("AUTH PLAIN " + b64(`\0${auth.user}\0${auth.pass}`), "2");
+        await say(`MAIL FROM:<${line(from.address)}>`, "2");
+        await say(`RCPT TO:<${line(to)}>`, "2");
+        await say("DATA", "3");
+        const edge = "b" + crypto.randomUUID().replaceAll("-", ""), id = `${crypto.randomUUID()}@${from.address.split("@")[1]}`;
+        const head = `From: ${word(line(from.name)).includes("=?") ? word(line(from.name)) : `"${line(from.name).replace(/["\\]/g, "")}"`} <${from.address}>\r
+To: <${line(to)}>\r
+Subject: ${word(line(subject))}\r
+Date: ${(/* @__PURE__ */ new Date()).toUTCString().replace("GMT", "+0000")}\r
+Message-ID: <${id}>\r
+MIME-Version: 1.0\r
+`;
+        await say(head + (html ? `Content-Type: multipart/alternative; boundary="${edge}"\r
+\r
+--${edge}\r
+${body("text/plain", text)}--${edge}\r
+${body("text/html", html)}--${edge}--\r
+` : body("text/plain", text)) + ".", "2");
+        await wr.write(enc.encode("QUIT\r\n")).catch(() => {
+        });
+      })();
+      try {
+        await Promise.race([work, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("SMTP timeout"), { code: "ETIMEOUT" })), 2e4))]);
+      } finally {
+        sock.close().catch(() => {
+        });
+      }
+    }
+  }), "createTransport")
+};
+
+// worker/setup-hash.mjs
+var setup_hash_default = "85e13eba4cd3709b59a31587ae688efd8133f4264dea02b9ff16a15490da29ba";
+
+// worker/api.mjs
+var PART = 4 * 1024 * 1024;
+var DAY = 864e5;
+var env = /* @__PURE__ */ __name((k) => globalThis.TEST_ENV?.[k], "env");
+var db = /* @__PURE__ */ __name(() => getStore({ name: "loki", consistency: "strong" }), "db");
+var media = /* @__PURE__ */ __name(() => getStore({ name: "loki-media", consistency: "strong" }), "media");
+var Fail = class extends Error {
+  static {
+    __name(this, "Fail");
+  }
+  constructor(status, code, msg) {
+    super(msg);
+    this.status = status;
+    this.code = code;
+  }
+};
+var json = /* @__PURE__ */ __name((o, status = 200, headers = {}) => new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } }), "json");
+var get = /* @__PURE__ */ __name((k) => db().get(k, { type: "json" }), "get");
+var sha = /* @__PURE__ */ __name((s) => crypto2.createHash("sha256").update(s).digest("hex"), "sha");
+var eh = /* @__PURE__ */ __name((email) => sha(email).slice(0, 40), "eh");
+var same = /* @__PURE__ */ __name((a, b) => {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto2.timingSafeEqual(x, y);
+}, "same");
+var rid = /* @__PURE__ */ __name(() => crypto2.randomBytes(8).toString("hex"), "rid");
+var secretCache;
+async function secret() {
+  if (secretCache) return secretCache;
+  await db().set("secret", crypto2.randomBytes(32).toString("hex"), { onlyIfNew: true });
+  return secretCache = await db().get("secret");
+}
+__name(secret, "secret");
+var mac = /* @__PURE__ */ __name(async (s) => crypto2.createHmac("sha256", await secret()).update(s).digest("base64url"), "mac");
+async function sign(o) {
+  const p = Buffer.from(JSON.stringify(o)).toString("base64url");
+  return p + "." + await mac(p);
+}
+__name(sign, "sign");
+async function unsign(t, kind) {
+  const [p, m] = String(t || "").split(".");
+  if (!p || !m || !same(m, await mac(p))) return null;
+  const o = JSON.parse(Buffer.from(p, "base64url").toString());
+  return o.k === kind && o.x > Date.now() ? o : null;
+}
+__name(unsign, "unsign");
+async function takeSlot(prefix, max) {
+  const { blobs } = await db().list({ prefix: prefix + "/" });
+  for (let i = blobs.length; i < max; i++) {
+    const { modified } = await db().set(`${prefix}/${i}`, "1", { onlyIfNew: true });
+    if (modified) return true;
+  }
+  return false;
+}
+__name(takeSlot, "takeSlot");
+async function limit(kind, who, max, windowMs) {
+  const ok = await takeSlot(`rl/${kind}/${sha(who).slice(0, 24)}/${Math.floor(Date.now() / windowMs)}`, max);
+  if (!ok) throw new Fail(429, "slow", "\u0C1A\u0C3E\u0C32\u0C3E\u0C38\u0C3E\u0C30\u0C4D\u0C32\u0C41 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C3E\u0C30\u0C41. \u0C15\u0C4A\u0C02\u0C24\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F.");
+}
+__name(limit, "limit");
+var scrypt = /* @__PURE__ */ __name((pw, salt) => new Promise((r, j) => crypto2.scrypt(pw, salt, 64, (e, k) => e ? j(e) : r(k.toString("hex")))), "scrypt");
+async function hashPw(pw) {
+  const salt = rid() + rid();
+  return { salt, hash: await scrypt(pw, salt), v: rid() };
+}
+__name(hashPw, "hashPw");
+var checkPw = /* @__PURE__ */ __name(async (u, pw) => same(u.hash, await scrypt(pw, u.salt)), "checkPw");
+function goodPw(pw) {
+  if (typeof pw !== "string" || pw.length < 8 || pw.length > 200) throw new Fail(400, "pw", "Password \u0C15\u0C28\u0C40\u0C38\u0C02 8 \u0C05\u0C15\u0C4D\u0C37\u0C30\u0C3E\u0C32\u0C41 \u0C09\u0C02\u0C21\u0C3E\u0C32\u0C3F.");
+  return pw;
+}
+__name(goodPw, "goodPw");
+function goodEmail(e) {
+  e = String(e || "").trim().toLowerCase();
+  if (e.length > 200 || !/^[^\s@<>"',;:\\]+@[^\s@<>"',;:\\]+\.[a-z]{2,}$/.test(e)) throw new Fail(400, "email", "Email \u0C38\u0C30\u0C3F\u0C17\u0C4D\u0C17\u0C3E \u0C32\u0C47\u0C26\u0C41. \u0C12\u0C15\u0C38\u0C3E\u0C30\u0C3F \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
+  return e;
+}
+__name(goodEmail, "goodEmail");
+var cookie = /* @__PURE__ */ __name((name, val, age) => `${name}=${val}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`, "cookie");
+function readCookie(req, name) {
+  for (const c of (req.headers.get("cookie") || "").split(/;\s*/)) if (c.startsWith(name + "=")) return c.slice(name.length + 1);
+}
+__name(readCookie, "readCookie");
+var MAX_DEVICES = 2;
+var devKey = /* @__PURE__ */ __name((email, n) => `dev/${eh(email)}/${n}`, "devKey");
+function deviceName(ua = "") {
+  const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android phone" : /Windows/.test(ua) ? "Windows computer" : /Mac OS/.test(ua) ? "Mac" : "Device";
+  const br = /Instagram/.test(ua) ? "Instagram" : /FBAN|FBAV/.test(ua) ? "Facebook" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Browser";
+  return `${os}, ${br}`;
+}
+__name(deviceName, "deviceName");
+var devices = /* @__PURE__ */ __name(async (email) => (await Promise.all([...Array(MAX_DEVICES).keys()].map(async (n) => {
+  const d = await get(devKey(email, n));
+  return d && { slot: n, ...d };
+}))).filter(Boolean), "devices");
+async function claimDevice(email, req) {
+  const old = await unsign(readCookie(req, "s"), "s"), id = old ? old.d : rid(), list2 = await devices(email);
+  let slot = list2.find((d) => d.id === id)?.slot;
+  if (slot === void 0) {
+    if (list2.length >= MAX_DEVICES) return null;
+    if (!await takeSlot(`devnew/${eh(email)}/${Math.floor(Date.now() / (30 * DAY))}`, 8)) throw new Fail(429, "swaps", "\u0C08 \u0C28\u0C46\u0C32\u0C32\u0C4B \u0C1A\u0C3E\u0C32\u0C3E devices \u0C2E\u0C3E\u0C30\u0C4D\u0C1A\u0C3E\u0C30\u0C41. \u0C2E\u0C2E\u0C4D\u0C2E\u0C32\u0C4D\u0C28\u0C3F \u0C38\u0C02\u0C2A\u0C4D\u0C30\u0C26\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.");
+    for (let n = 0; n < MAX_DEVICES && slot === void 0; n++)
+      if ((await db().setJSON(devKey(email, n), { id, name: deviceName(req.headers.get("user-agent") || ""), at: Date.now() }, { onlyIfNew: true })).modified) slot = n;
+    if (slot === void 0) return null;
+  }
+  return json({ ok: true }, 200, await seat({ e: email, n: slot, d: id }));
+}
+__name(claimDevice, "claimDevice");
+var seat = /* @__PURE__ */ __name(async (o) => ({ "set-cookie": cookie("s", await sign({ k: "s", ...o, x: Date.now() + 390 * DAY }), 390 * 86400) }), "seat");
+async function me(req) {
+  const o = await unsign(readCookie(req, "s"), "s");
+  if (!o?.e) return null;
+  const d = await get(devKey(o.e, o.n));
+  return d && d.id === o.d ? { email: o.e, slot: o.n, device: o.d } : null;
+}
+__name(me, "me");
+var loginOr = /* @__PURE__ */ __name(async (email, req) => await claimDevice(email, req) || json({ full: true, devices: (await devices(email)).map(({ slot, name, at }) => ({ slot, name, at })), ticket: await sign({ k: "t", e: email, n: rid(), x: Date.now() + 15 * 6e4 }) }), "loginOr");
+async function isAdmin(req) {
+  const o = await unsign(readCookie(req, "a"), "a");
+  if (!o) return false;
+  const a = await get("admin");
+  return !!a && a.v === o.v;
+}
+__name(isAdmin, "isAdmin");
+async function adminSession(v) {
+  return { "set-cookie": cookie("a", await sign({ k: "a", v, x: Date.now() + 30 * DAY }), 30 * 86400) };
+}
+__name(adminSession, "adminSession");
+var settings = /* @__PURE__ */ __name(async () => await get("settings") || {}, "settings");
+var isTest = /* @__PURE__ */ __name((s) => (s.rzpId || "").startsWith("rzp_test_"), "isTest");
+function mailer(s) {
+  if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email \u0C07\u0C02\u0C15\u0C3E set \u0C1A\u0C47\u0C2F\u0C32\u0C47\u0C26\u0C41.");
+  const opt = env("TEST_SMTP_PORT") ? { host: "127.0.0.1", port: +env("TEST_SMTP_PORT"), secure: false, ignoreTLS: true } : { host: "smtp.gmail.com", port: 465, secure: true, auth: { user: s.gmail, pass: s.gmailPass } };
+  return mail_default.createTransport({ ...opt, connectionTimeout: 15e3 });
+}
+__name(mailer, "mailer");
+async function sendMail(s, to, subject, text, html) {
+  const t = mailer(s);
+  try {
+    await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html });
+  } catch (e) {
+    console.error("mail failed", e.code || e.name);
+    throw new Fail(502, "mail", "OTP email \u0C35\u0C46\u0C33\u0C4D\u0C32\u0C32\u0C47\u0C26\u0C41. \u0C15\u0C4A\u0C02\u0C24\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.");
+  }
+}
+__name(sendMail, "sendMail");
+async function rzp(s, path, body2) {
+  const r = await fetch((env("TEST_RZP_URL") || "https://api.razorpay.com") + "/v1" + path, {
+    method: body2 ? "POST" : "GET",
+    headers: { authorization: "Basic " + Buffer.from(s.rzpId + ":" + s.rzpSecret).toString("base64"), "content-type": "application/json" },
+    body: body2 ? JSON.stringify(body2) : void 0,
+    signal: AbortSignal.timeout(2e4)
+  });
+  const o = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    console.error("razorpay", path.split("/")[1], r.status, o?.error?.code);
+    throw new Fail(502, "pay", "Payment service \u0C38\u0C4D\u0C2A\u0C02\u0C26\u0C3F\u0C02\u0C1A\u0C32\u0C47\u0C26\u0C41. \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.");
+  }
+  return o;
+}
+__name(rzp, "rzp");
+async function sendOtp(email, ip) {
+  const s = await settings();
+  mailer(s);
+  await limit("otp-ip", ip, 20, 36e5);
+  await limit("otp", email, 6, 36e5);
+  const code = String(crypto2.randomInt(0, 1e6)).padStart(6, "0"), n = rid();
+  await db().setJSON("otp/" + eh(email), { h: await mac("otp" + n + code), n, x: Date.now() + 10 * 6e4 });
+  await sendMail(
+    s,
+    email,
+    `${code} - ${s.name || "LOKI EXPLAINS"} OTP`,
+    `\u0C2E\u0C40 OTP: ${code}
+
+\u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.
+\u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.`,
+    `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Login \u0C15\u0C3F \u0C2E\u0C40 OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>\u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.</p><p style="color:#667">\u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.</p></div>`
+  );
+}
+__name(sendOtp, "sendOtp");
+async function owned(email, s) {
+  const { blobs } = await db().list({ prefix: `own/${eh(email)}/` });
+  const recs = await Promise.all(blobs.map((b) => get(b.key)));
+  return recs.filter((r) => r && (!r.test || isTest(s))).map((r) => r.season);
+}
+__name(owned, "owned");
+async function grant(o, paymentId) {
+  const rec = { season: o.season, order: o.id, payment: paymentId, test: !!o.test, at: Date.now() };
+  const key = `own/${eh(o.email)}/${o.season}`;
+  const old = await get(key);
+  if (!old || old.test && !rec.test) await db().setJSON(key, rec);
+  await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
+  if (o.coupon) await db().set(`cuse/${o.coupon}/${o.id}`, "1");
+  await db().delete(`pend/${eh(o.email)}/${o.id}`);
+}
+__name(grant, "grant");
+async function settle(s, o, p) {
+  if (p.order_id !== o.id || p.amount !== o.amount * 100 || p.currency !== "INR") return false;
+  if (p.status === "authorized") p = await rzp(s, `/payments/${p.id}/capture`, { amount: p.amount, currency: "INR" });
+  if (p.status !== "captured") return false;
+  await grant(o, p.id);
+  return true;
+}
+__name(settle, "settle");
+async function recover(email, s) {
+  if (!s.rzpId) return;
+  const { blobs } = await db().list({ prefix: `pend/${eh(email)}/` });
+  for (const b of blobs.slice(-10)) {
+    try {
+      const o = await get("order/" + b.key.split("/").pop());
+      if (!o || o.test !== isTest(s)) continue;
+      const { items = [] } = await rzp(s, `/orders/${o.id}/payments`);
+      for (const p of items) if (["captured", "authorized"].includes(p.status) && await settle(s, o, p)) break;
+      if (Date.now() - o.at > 3 * DAY) await db().delete(b.key);
+    } catch (e) {
+      console.error("recover", e.message);
+    }
+  }
+}
+__name(recover, "recover");
+var EX = "examples";
+var list = /* @__PURE__ */ __name(async (prefix) => {
+  const { blobs } = await db().list({ prefix });
+  return (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1));
+}, "list");
+var HEXC = /^#[0-9a-f]{6}$/;
+var PARTS = ["examples", "seasons", "how", "faq"];
+var offerOn = /* @__PURE__ */ __name((v) => !v.ends || Date.now() <= Date.parse(v.ends + "T23:59:59+05:30"), "offerOn");
+var priceOf = /* @__PURE__ */ __name((v) => offerOn(v) ? v.price : v.mrp, "priceOf");
+async function coupon(code, season) {
+  const c = await get("coupon/" + String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20));
+  if (!c || !c.on || c.season && c.season !== season.id || c.ends && !offerOn(c) || c.max && (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length >= c.max) throw new Fail(404, "coupon", "\u0C08 coupon \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C2F\u0C26\u0C41.");
+  return { code: c.code, pct: c.pct, price: Math.max(1, Math.round(priceOf(season) * (100 - c.pct) / 100)) };
+}
+__name(coupon, "coupon");
+var PLAN = [["Introduction", "\u0C08 season \u0C32\u0C4B \u0C0F\u0C2E\u0C3F \u0C28\u0C47\u0C30\u0C4D\u0C1A\u0C41\u0C15\u0C41\u0C02\u0C1F\u0C3E\u0C30\u0C41, \u0C1A\u0C3F\u0C35\u0C30\u0C3F\u0C15\u0C3F \u0C2E\u0C40\u0C30\u0C41 \u0C0F video \u0C1A\u0C47\u0C2F\u0C17\u0C32\u0C41\u0C17\u0C41\u0C24\u0C3E\u0C30\u0C41.", true], ["Example videos", "\u0C2E\u0C47\u0C02 \u0C1A\u0C47\u0C38\u0C3F\u0C28 videos \u0C1A\u0C42\u0C38\u0C3F, \u0C35\u0C3E\u0C1F\u0C3F\u0C32\u0C4B hook, scene, caption \u0C0E\u0C32\u0C3E \u0C09\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C4B \u0C17\u0C2E\u0C28\u0C3F\u0C02\u0C1A\u0C21\u0C02.", false], ["\u0C05\u0C35\u0C38\u0C30\u0C02 \u0C09\u0C28\u0C4D\u0C28 apps", "Script, 3D, voice, editing \u0C15\u0C3F \u0C0F apps \u0C15\u0C3E\u0C35\u0C3E\u0C32\u0C3F. \u0C0F\u0C35\u0C3F free, \u0C0F\u0C35\u0C3F paid.", false], ["\u0C06 apps \u0C0E\u0C32\u0C3E \u0C35\u0C3E\u0C21\u0C3E\u0C32\u0C3F", "\u0C12\u0C15\u0C4D\u0C15\u0C4B app \u0C32\u0C4B account, settings, \u0C2E\u0C4A\u0C26\u0C1F\u0C3F \u0C1A\u0C3F\u0C28\u0C4D\u0C28 practice.", false], ["Videos \u0C0E\u0C32\u0C3E \u0C1A\u0C47\u0C36\u0C3E\u0C02", "Topic \u0C28\u0C41\u0C02\u0C1A\u0C3F script, 3D scene, camera, voice \u0C35\u0C30\u0C15\u0C41 \u0C12\u0C15 \u0C2A\u0C42\u0C30\u0C4D\u0C24\u0C3F video.", false], ["Editing", "Cuts, captions, music, sound effects, \u0C1A\u0C3F\u0C35\u0C30\u0C3F export settings.", false], ["Upload", "Thumbnail, title, description, hashtags, tags \u0C2A\u0C46\u0C1F\u0C4D\u0C1F\u0C3F YouTube, Instagram \u0C32\u0C4B upload \u0C1A\u0C47\u0C2F\u0C21\u0C02.", false], ["Upload \u0C24\u0C30\u0C4D\u0C35\u0C3E\u0C24", "Views, retention \u0C1A\u0C42\u0C21\u0C1F\u0C02, comments \u0C15\u0C3F \u0C1C\u0C35\u0C3E\u0C2C\u0C41, \u0C24\u0C30\u0C4D\u0C35\u0C3E\u0C24\u0C3F video \u0C2C\u0C3E\u0C17\u0C3E \u0C1A\u0C47\u0C2F\u0C21\u0C02.", false]];
+async function seed() {
+  if (await db().get("seeded") || !(await db().set("seeded", "1", { onlyIfNew: true })).modified) return;
+  if ((await db().list({ prefix: "season/" })).blobs.length) return;
+  const season = rid();
+  await db().setJSON("season/" + season, { id: season, title: "Season 1", price: 299, mrp: 999, desc: "", ends: "", cover: "", live: false, pos: 0 });
+  for (const [i, [title, desc, free]] of PLAN.entries()) {
+    const id = rid();
+    await db().setJSON("video/" + id, { id, season, title, desc, live: true, free, file: null, yt: "", ig: "", duration: 0, thumb: "", pos: i });
+  }
+}
+__name(seed, "seed");
+var seasons = /* @__PURE__ */ __name(() => list("season/"), "seasons");
+var videos = /* @__PURE__ */ __name(() => list("video/"), "videos");
+var ready = /* @__PURE__ */ __name((v) => v.live && !!(v.file || v.yt || v.ig), "ready");
+var look = /* @__PURE__ */ __name((s) => ({
+  name: s.name || "LOKI EXPLAINS",
+  logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg",
+  links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
+  colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" },
+  banner: s.banner || { on: false, te: "", en: "", url: "" },
+  wa: s.wa || "",
+  parts: (s.parts || PARTS.map((id) => ({ id, on: true }))).map((p) => p.photo ? { ...p, img: `/api/thumb/${p.photo}` } : p)
+}), "look");
+var pub = /* @__PURE__ */ __name((v) => ({ id: v.id, title: v.title, desc: v.desc, duration: v.duration, free: !!v.free, yt: v.yt || "", ig: v.ig || "", thumb: v.thumb ? `/api/thumb/${v.thumb}` : null }), "pub");
+var nextPos = /* @__PURE__ */ __name((a) => Math.max(-1, ...a.map((x) => x.pos)) + 1, "nextPos");
+async function stream(req, id) {
+  const [m, s, v] = await Promise.all([me(req), settings(), get("video/" + id)]);
+  if (!v || !v.file) return new Response("Not found", { status: 404 });
+  const open = v.live && (v.free || v.season === EX || m && (await owned(m.email, s)).includes(v.season));
+  if (!open && !await isAdmin(req)) return new Response("Not allowed", { status: 403 });
+  const { size, up, mime } = v.file;
+  const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "bytes=0-");
+  let start = 0, end = size - 1;
+  if (r) {
+    if (r[1] === "" && r[2] !== "") start = Math.max(0, size - +r[2]);
+    else {
+      start = +(r[1] || 0);
+      if (r[2] !== "") end = Math.min(end, +r[2]);
+    }
+  }
+  if (start > end || start >= size) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  const n = Math.floor(start / PART);
+  end = Math.min(end, (n + 1) * PART - 1);
+  const buf = await media().get(`${up}/${n}`, { type: "arrayBuffer" });
+  if (!buf) return new Response("Missing part", { status: 500 });
+  return new Response(buf.slice(start - n * PART, end - n * PART + 1), {
+    status: 206,
+    headers: { "content-type": mime, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1), "cache-control": "private, no-store" }
+  });
+}
+__name(stream, "stream");
+async function dropMedia(up) {
+  const { blobs } = await media().list({ prefix: up + "/" });
+  await Promise.all(blobs.map((b) => media().delete(b.key)));
+}
+__name(dropMedia, "dropMedia");
+var HEX = /^[0-9a-f]{16}$/;
+async function publicPost(path, req, ip) {
+  const b = await req.json().catch(() => ({}));
+  switch (path) {
+    case "order": {
+      const s = await settings(), m = await me(req), email = m ? m.email : goodEmail(b.email);
+      const v = HEX.test(b.season) && await get("season/" + b.season);
+      if (!v || !v.live || !(await videos()).some((x) => x.season === v.id && ready(x))) throw new Fail(404, "gone", "\u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C05\u0C2E\u0C4D\u0C2E\u0C15\u0C02\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41.");
+      if (!s.rzpId || !s.rzpSecret || !s.gmail || !s.gmailPass) throw new Fail(503, "soon", "\u0C15\u0C4A\u0C28\u0C41\u0C17\u0C4B\u0C32\u0C41 \u0C24\u0C4D\u0C35\u0C30\u0C32\u0C4B \u0C2E\u0C4A\u0C26\u0C32\u0C35\u0C41\u0C24\u0C41\u0C02\u0C26\u0C3F.");
+      await limit("order", ip, 40, 36e5);
+      await recover(email, s);
+      if ((await owned(email, s)).includes(v.id)) throw new Fail(409, "owned", "\u0C08 email \u0C24\u0C4B \u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C15\u0C4A\u0C28\u0C4D\u0C28\u0C3E\u0C30\u0C41. Login \u0C05\u0C2F\u0C3F \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
+      const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
+      const r = await rzp(s, "/orders", { amount: due * 100, currency: "INR", receipt: v.id, notes: { item: v.title.slice(0, 200) } });
+      const o = { id: r.id, email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: isTest(s), at: Date.now() };
+      await db().setJSON("order/" + o.id, o);
+      await db().set(`pend/${eh(email)}/${o.id}`, "1");
+      return json({ key: s.rzpId, order: o.id, amount: due * 100, title: v.title, email });
+    }
+    case "coupon": {
+      await limit("coupon", ip, 30, 36e5);
+      const v = HEX.test(b.season) && await get("season/" + b.season);
+      if (!v || !v.live) throw new Fail(404, "gone", "\u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C05\u0C2E\u0C4D\u0C2E\u0C15\u0C02\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41.");
+      return json(await coupon(b.code, v));
+    }
+    case "verify": {
+      const s = await settings(), id = String(b.order || ""), pay = String(b.payment || "");
+      if (!/^order_\w{6,40}$/.test(id) || !/^pay_\w{6,40}$/.test(pay)) throw new Fail(400, "bad", "Payment \u0C35\u0C3F\u0C35\u0C30\u0C3E\u0C32\u0C41 \u0C38\u0C30\u0C3F\u0C17\u0C4D\u0C17\u0C3E \u0C32\u0C47\u0C35\u0C41.");
+      const good = crypto2.createHmac("sha256", s.rzpSecret || rid()).update(id + "|" + pay).digest("hex");
+      if (!same(good, b.signature)) throw new Fail(400, "bad", "Payment \u0C28\u0C3F \u0C28\u0C3F\u0C30\u0C4D\u0C27\u0C3E\u0C30\u0C3F\u0C02\u0C1A\u0C32\u0C47\u0C15\u0C2A\u0C4B\u0C2F\u0C3E\u0C02.");
+      const o = await get("order/" + id);
+      if (!o) throw new Fail(404, "bad", "Order \u0C26\u0C4A\u0C30\u0C15\u0C32\u0C47\u0C26\u0C41.");
+      if (!await get("sale/" + id) && !await settle(s, o, await rzp(s, "/payments/" + pay)))
+        throw new Fail(202, "wait", "Payment \u0C07\u0C02\u0C15\u0C3E \u0C28\u0C3F\u0C30\u0C4D\u0C27\u0C3E\u0C30\u0C23 \u0C05\u0C35\u0C41\u0C24\u0C4B\u0C02\u0C26\u0C3F. \u0C15\u0C4A\u0C28\u0C4D\u0C28\u0C3F \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C4D\u0C32\u0C4B \u0C07\u0C26\u0C47 email \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.");
+      const m = await me(req);
+      if (m && m.email === o.email) return json({ next: "watch", email: o.email });
+      let mailError = null;
+      try {
+        await sendOtp(o.email, ip);
+      } catch (e) {
+        mailError = e.message;
+      }
+      return json({ next: "otp", email: o.email, mailError });
+    }
+    case "otp": {
+      const email = goodEmail(b.email), s = await settings();
+      await limit("otp-ask", ip, 30, 36e5);
+      await recover(email, s);
+      if (!(await owned(email, s)).length)
+        throw new Fail(404, "none", "\u0C08 email \u0C24\u0C4B \u0C07\u0C02\u0C15\u0C3E \u0C15\u0C4A\u0C28\u0C32\u0C47\u0C26\u0C41. Payment \u0C1A\u0C47\u0C38\u0C3F\u0C28\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C07\u0C1A\u0C4D\u0C1A\u0C3F\u0C28 email \u0C30\u0C3E\u0C2F\u0C02\u0C21\u0C3F.");
+      await sendOtp(email, ip);
+      return json({ ok: true });
+    }
+    case "otp-check": {
+      const email = goodEmail(b.email), k = "otp/" + eh(email), o = await get(k);
+      if (!o || o.x < Date.now()) throw new Fail(400, "old", "OTP \u0C17\u0C21\u0C41\u0C35\u0C41 \u0C05\u0C2F\u0C3F\u0C2A\u0C4B\u0C2F\u0C3F\u0C02\u0C26\u0C3F. \u0C15\u0C4A\u0C24\u0C4D\u0C24\u0C26\u0C3F \u0C2A\u0C02\u0C2A\u0C2E\u0C28\u0C02\u0C21\u0C3F.");
+      if (!await takeSlot(`try/${o.n}`, 5)) throw new Fail(429, "old", "5 \u0C38\u0C3E\u0C30\u0C4D\u0C32\u0C41 \u0C24\u0C2A\u0C4D\u0C2A\u0C41 OTP. \u0C15\u0C4A\u0C24\u0C4D\u0C24\u0C26\u0C3F \u0C2A\u0C02\u0C2A\u0C2E\u0C28\u0C02\u0C21\u0C3F.");
+      if (!same(o.h, await mac("otp" + o.n + String(b.code || "").trim()))) throw new Fail(400, "otp", "OTP \u0C24\u0C2A\u0C4D\u0C2A\u0C41. Email \u0C32\u0C4B \u0C09\u0C28\u0C4D\u0C28 6 \u0C05\u0C02\u0C15\u0C46\u0C32\u0C41 \u0C30\u0C3E\u0C2F\u0C02\u0C21\u0C3F.");
+      if (!(await db().set("used/" + o.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "old", "\u0C08 OTP \u0C35\u0C3E\u0C21\u0C47\u0C36\u0C3E\u0C30\u0C41. \u0C15\u0C4A\u0C24\u0C4D\u0C24\u0C26\u0C3F \u0C2A\u0C02\u0C2A\u0C2E\u0C28\u0C02\u0C21\u0C3F.");
+      await db().delete(k);
+      return await loginOr(email, req);
+    }
+    case "device": {
+      const t = await unsign(b.ticket, "t"), slot = Number(b.slot);
+      if (!t || ![0, 1].includes(slot) || !(await db().set("ticket/" + t.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "old", "\u0C38\u0C2E\u0C2F\u0C02 \u0C05\u0C2F\u0C3F\u0C2A\u0C4B\u0C2F\u0C3F\u0C02\u0C26\u0C3F. OTP \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C24\u0C40\u0C38\u0C41\u0C15\u0C4B\u0C02\u0C21\u0C3F.");
+      await db().delete(devKey(t.e, slot));
+      return await loginOr(t.e, req);
+    }
+    case "logout": {
+      const m = await me(req);
+      if (m) await db().delete(devKey(m.email, m.slot));
+      return json({ ok: true }, 200, m ? await seat({ d: m.device }) : { "set-cookie": cookie("s", "", 0) });
+    }
+    case "admin/setup": {
+      await limit("setup", ip, 10, 36e5);
+      if (!same(sha(String(b.code || "")), setup_hash_default)) throw new Fail(403, "code", "Setup link tappu.");
+      const a = await hashPw(goodPw(b.password));
+      if (!(await db().setJSON("admin", a, { onlyIfNew: true })).modified) throw new Fail(409, "done", "Admin password already pettaru. Login avvandi.");
+      return json({ ok: true }, 200, await adminSession(a.v));
+    }
+    case "admin/login": {
+      await limit("admin", ip, 10, 9e5);
+      const a = await get("admin");
+      if (!a) throw new Fail(409, "setup", "Mundu setup link open chesi password pettandi.");
+      if (!await checkPw(a, String(b.password || "").slice(0, 200))) throw new Fail(401, "wrong", "Password tappu.");
+      return json({ ok: true }, 200, await adminSession(a.v));
+    }
+    case "admin/logout":
+      return json({ ok: true }, 200, { "set-cookie": cookie("a", "", 0) });
+  }
+  throw new Fail(404, "none", "Not found");
+}
+__name(publicPost, "publicPost");
+async function adminPost(path, req, url) {
+  if (path === "admin/part") {
+    const up = url.searchParams.get("up"), n = +url.searchParams.get("n");
+    if (!HEX.test(up) || !Number.isInteger(n) || n < 0 || n > 2e3) throw new Fail(400, "bad", "Bad part");
+    const buf = await req.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > PART) throw new Fail(400, "bad", "Bad part size");
+    await media().set(`${up}/${n}`, buf);
+    return json({ ok: true });
+  }
+  if (path === "admin/thumb") {
+    const buf = await req.arrayBuffer(), h = new Uint8Array(buf.slice(0, 3));
+    if (buf.byteLength > 2e6 || h[0] !== 255 || h[1] !== 216) throw new Fail(400, "bad", "Photo JPEG avvali.");
+    const id = rid();
+    await media().set("thumb-" + id, buf);
+    return json({ thumb: id });
+  }
+  const b = await req.json().catch(() => ({}));
+  if (path === "admin/video") {
+    const old = b.id ? HEX.test(b.id) && await get("video/" + b.id) : null;
+    if (b.id && !old) throw new Fail(404, "gone", "Video ledu.");
+    const season = b.season || old?.season;
+    if (old && season !== old.season && (old.yt || old.ig) && season !== EX) throw new Fail(400, "bad", "YouTube, Instagram links ni season lo pettalemu. Video file upload cheyandi.");
+    if (season !== EX && !(HEX.test(season) && await get("season/" + season))) throw new Fail(404, "gone", "Season ledu.");
+    const title = String(b.title || "").trim().slice(0, 150);
+    if (!title) throw new Fail(400, "bad", "Title rayandi.");
+    let file = old?.file || null, duration = old?.duration || 0;
+    if (b.file) {
+      const { up, size, mime } = b.file;
+      if (!HEX.test(up) || !Number.isInteger(size) || size < 1 || !/^video\/[\w.+-]+$/.test(mime)) throw new Fail(400, "bad", "Video file sarigga ledu.");
+      const { blobs } = await media().list({ prefix: up + "/" });
+      if (blobs.length !== Math.ceil(size / PART)) throw new Fail(400, "bad", "Upload purthi kaledu. Malli try cheyandi.");
+      if (file && file.up !== up) await dropMedia(file.up);
+      file = { up, size, mime };
+      duration = Math.max(0, Math.round(+b.file.duration || 0));
+    }
+    if (b.thumb && !HEX.test(b.thumb)) throw new Fail(400, "bad", "Photo sarigga ledu.");
+    const v = { id: old?.id || rid(), season, title, desc: String(b.desc || "").trim().slice(0, 3e3), live: !!b.live, free: !!b.free, file, yt: old?.yt || "", ig: old?.ig || "", duration, thumb: b.thumb || old?.thumb || "", pos: old ? old.pos : nextPos(await videos()) };
+    await db().setJSON("video/" + v.id, v);
+    return json({ id: v.id });
+  }
+  if (path === "admin/links") {
+    const ids = [...new Set([...String(b.links || "").matchAll(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})(?![\w-])/g)].map((m) => m[1]))].slice(0, 50);
+    const reels = [...new Set([...String(b.links || "").matchAll(/instagram\.com\/(?:[\w.]+\/)?(?:reels?|p|tv)\/([\w-]{5,40})/g)].map((m) => m[1]))].slice(0, 50);
+    if (!ids.length && !reels.length) throw new Fail(400, "bad", "YouTube leda Instagram video links kanipinchaledu. Okko line lo okko link pettandi.");
+    const have = await videos(), start = nextPos(have), fresh = ids.filter((id) => !have.some((v) => v.yt === id));
+    await Promise.all(fresh.map(async (yt, i) => {
+      const o = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + yt), { signal: AbortSignal.timeout(8e3) }).then((r) => r.ok ? r.json() : {}).catch(() => ({}));
+      const id = rid();
+      await db().setJSON("video/" + id, { id, season: EX, title: String(o.title || "LOKI EXPLAINS").slice(0, 150), desc: "", live: true, free: true, file: null, yt, duration: 0, thumb: "", pos: start + i });
+    }));
+    const newReels = reels.filter((c) => !have.some((v) => v.ig === c));
+    await Promise.all(newReels.map((ig, i) => {
+      const id = rid();
+      return db().setJSON("video/" + id, { id, season: EX, title: "Instagram Reel", desc: "", live: true, free: true, file: null, yt: "", ig, duration: 0, thumb: "", pos: start + fresh.length + i });
+    }));
+    return json({ added: fresh.length + newReels.length, skipped: ids.length + reels.length - fresh.length - newReels.length });
+  }
+  if (path === "admin/season") {
+    const old = b.id ? HEX.test(b.id) && await get("season/" + b.id) : null;
+    if (b.id && !old) throw new Fail(404, "gone", "Season ledu.");
+    const title = String(b.title || "").trim().slice(0, 100), price = Number(b.price), mrp = Number(b.mrp || b.price);
+    if (!title) throw new Fail(400, "bad", "Season peru rayandi.");
+    if (!Number.isInteger(price) || price < 1 || price > 1e5) throw new Fail(400, "bad", "Offer price \u20B91 nunchi undali (paise lekunda).");
+    if (!Number.isInteger(mrp) || mrp < price || mrp > 1e5) throw new Fail(400, "bad", "Original price, offer price kante takkuva undakudadu.");
+    if (b.ends && !/^\d{4}-\d\d-\d\d$/.test(b.ends)) throw new Fail(400, "bad", "Offer date sarigga ledu.");
+    if (b.cover && !HEX.test(b.cover)) throw new Fail(400, "bad", "Photo sarigga ledu.");
+    const v = { id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3e3), live: !!b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    await db().setJSON("season/" + v.id, v);
+    return json({ id: v.id });
+  }
+  if (path === "admin/season-delete") {
+    const v = HEX.test(b.id) && await get("season/" + b.id);
+    if (!v) throw new Fail(404, "gone", "Season ledu.");
+    if ((await videos()).some((x) => x.season === v.id)) throw new Fail(409, "bad", "Mundu ee season lo videos delete cheyandi.");
+    await db().delete("season/" + v.id);
+    return json({ ok: true });
+  }
+  if (path === "admin/order") {
+    const kind = b.kind === "season" ? "season" : "video", all = kind === "season" ? await seasons() : (await videos()).filter((v) => v.season === b.season), ids = Array.isArray(b.ids) ? b.ids : [];
+    if (ids.length !== all.length || !all.every((v) => ids.includes(v.id))) throw new Fail(409, "bad", "Page refresh chesi malli try cheyandi.");
+    const spots = all.map((v) => v.pos).sort((x, y) => x - y);
+    await Promise.all(all.map((v) => {
+      const pos = spots[ids.indexOf(v.id)];
+      return pos === v.pos ? 0 : db().setJSON(`${kind}/${v.id}`, { ...v, pos });
+    }));
+    return json({ ok: true });
+  }
+  if (path === "admin/delete") {
+    const v = HEX.test(b.id) && await get("video/" + b.id);
+    if (!v) throw new Fail(404, "gone", "Video ledu.");
+    await db().delete("video/" + v.id);
+    if (v.file) await dropMedia(v.file.up);
+    return json({ ok: true });
+  }
+  if (path === "admin/settings") {
+    const s = await settings();
+    const set = /* @__PURE__ */ __name((k, re, msg) => {
+      if (b[k]) {
+        const x = String(b[k]).replace(/\s/g, "");
+        if (!re.test(x)) throw new Fail(400, "bad", msg);
+        s[k] = x;
+      }
+    }, "set");
+    set("rzpId", /^rzp_(test|live)_\w+$/, "Razorpay Key ID 'rzp_live_' leda 'rzp_test_' tho modalavvali.");
+    set("rzpSecret", /^\w{10,}$/, "Razorpay Key Secret sarigga ledu.");
+    set("gmail", /^[^\s@]+@[^\s@]+\.\w+$/, "Gmail address sarigga ledu.");
+    set("gmailPass", /^[a-z]{16}$/i, "Gmail App Password 16 aksharalu untundi.");
+    if (b.support !== void 0) s.support = b.support ? goodEmail(b.support) : "";
+    for (const k of ["refund", "about", "address"]) if (b[k] !== void 0) s[k] = String(b[k]).trim().slice(0, 3e3);
+    await db().setJSON("settings", s);
+    return json({ ok: true });
+  }
+  if (path === "admin/site") {
+    const s = await settings(), name = String(b.name || "").trim().slice(0, 60);
+    if (!name) throw new Fail(400, "bad", "Website peru rayandi.");
+    if (b.logo && !HEX.test(b.logo)) throw new Fail(400, "bad", "Logo sarigga ledu.");
+    const links = (Array.isArray(b.links) ? b.links : []).slice(0, 12).map((l) => ({ label: String(l.label || "").trim().slice(0, 60), url: String(l.url || "").trim().slice(0, 500) })).filter((l) => l.label || l.url);
+    for (const l of links) if (!l.label || !/^https:\/\/[^\s"'<>]+$/.test(l.url)) throw new Fail(400, "bad", `Link ki peru, https:// tho address rendu undali: ${l.label || l.url}`);
+    const h = b.hero ? HEX.test(b.hero) && await get("video/" + b.hero) : null;
+    if (b.hero && !(h && h.file && h.season === EX)) throw new Fail(400, "bad", "Paina pettadaniki upload chesina example video enchukondi.");
+    await db().setJSON("settings", { ...s, name, logo: b.logo || s.logo || "", links, hero: h ? h.id : "" });
+    return json({ ok: true });
+  }
+  if (path === "admin/design") {
+    const s = await settings(), t = /* @__PURE__ */ __name((x, n) => String(x || "").trim().slice(0, n), "t"), url2 = /* @__PURE__ */ __name((x, what) => {
+      x = t(x, 500);
+      if (x && !/^(https:\/\/[^\s"'<>]+|#[a-z0-9-]+)$/.test(x)) throw new Fail(400, "bad", `${what}: link https:// tho modalavvali.`);
+      return x;
+    }, "url");
+    if (b.colors) {
+      for (const k of ["main", "btn", "bg"]) if (!HEXC.test(b.colors[k])) throw new Fail(400, "bad", "Rangu sarigga ledu.");
+      s.colors = { main: b.colors.main, btn: b.colors.btn, bg: b.colors.bg };
+    }
+    if (b.banner) s.banner = { on: !!b.banner.on, te: t(b.banner.te, 200), en: t(b.banner.en, 200), url: url2(b.banner.url, "Offer line") };
+    if (b.wa !== void 0) {
+      const n = String(b.wa).replace(/\D/g, "");
+      if (n && (n.length < 10 || n.length > 15)) throw new Fail(400, "bad", "WhatsApp number 91 tho kalipi rayandi.");
+      s.wa = n.length === 10 ? "91" + n : n;
+    }
+    if (b.parts) {
+      if (!Array.isArray(b.parts) || b.parts.length > 30 || !PARTS.every((p) => b.parts.some((x) => x.id === p))) throw new Fail(400, "bad", "Sections sarigga levu.");
+      s.parts = b.parts.map((p) => {
+        if (PARTS.includes(p.id)) return { id: p.id, on: p.id === "seasons" || !!p.on };
+        const yt = p.yt ? /(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/|^)([\w-]{11})(?![\w-])/.exec(String(p.yt)) : null;
+        if (p.yt && !yt) throw new Fail(400, "bad", "Section lo YouTube link sarigga ledu.");
+        const o = { id: HEX.test(p.id) ? p.id : rid(), on: !!p.on, h: t(p.h, 150), hEn: t(p.hEn, 150), p: t(p.p, 3e3), pEn: t(p.pEn, 3e3), btn: t(p.btn, 80), btnEn: t(p.btnEn, 80), url: url2(p.url, "Section button"), yt: yt ? yt[1] : "", photo: HEX.test(p.photo) ? p.photo : "" };
+        if (!o.h && !o.p && !o.photo && !o.yt) throw new Fail(400, "bad", "Section khaaliga undi. Heading leda text rayandi.");
+        return o;
+      });
+    }
+    await db().setJSON("settings", s);
+    return json({ ok: true });
+  }
+  if (path === "admin/coupon") {
+    const code = String(b.code || "").trim().toUpperCase(), pct = Number(b.pct), max = Number(b.max || 0);
+    if (!/^[A-Z0-9]{3,20}$/.test(code)) throw new Fail(400, "bad", "Coupon code: English aksharalu, numbers matrame. Udaharana LOKI20.");
+    if (!Number.isInteger(pct) || pct < 1 || pct > 99) throw new Fail(400, "bad", "Taggimpu 1 nunchi 99% varaku undali.");
+    if (!Number.isInteger(max) || max < 0) throw new Fail(400, "bad", "Entha mandi ane number sarigga ledu.");
+    if (b.season && !(HEX.test(b.season) && await get("season/" + b.season))) throw new Fail(404, "gone", "Season ledu.");
+    if (b.ends && !/^\d{4}-\d\d-\d\d$/.test(b.ends)) throw new Fail(400, "bad", "Date sarigga ledu.");
+    const old = await get("coupon/" + code);
+    await db().setJSON("coupon/" + code, { code, pct, max, season: b.season || "", ends: b.ends || "", on: b.on !== false, pos: old?.pos ?? Date.now() });
+    return json({ ok: true });
+  }
+  if (path === "admin/coupon-delete") {
+    if (/^[A-Z0-9]{3,20}$/.test(b.code)) await db().delete("coupon/" + b.code);
+    return json({ ok: true });
+  }
+  if (path === "admin/words") {
+    const words = {};
+    for (const l of ["te", "en"]) {
+      words[l] = {};
+      for (const [k, v] of Object.entries(b[l] || {}).slice(0, 300)) if (/^\w{1,30}$/.test(k) && typeof v === "string" && v.trim()) words[l][k] = v.trim().replace(/[<>]/g, "").replace(/"/g, "\u201D").slice(0, 5e3);
+    }
+    await db().setJSON("words", words);
+    return json({ ok: true });
+  }
+  if (path === "admin/testmail") {
+    const s = await settings();
+    await sendMail(s, s.gmail, "LOKI EXPLAINS test email", "OTP email pani chestundi.");
+    return json({ ok: true, to: s.gmail });
+  }
+  if (path === "admin/testpay") {
+    const s = await settings();
+    if (!s.rzpId || !s.rzpSecret) throw new Fail(400, "bad", "Razorpay keys save cheyandi.");
+    await rzp(s, "/payments?count=1");
+    return json({ ok: true, test: isTest(s) });
+  }
+  if (path === "admin/devices") {
+    const email = goodEmail(b.email), had = (await devices(email)).length;
+    for (let n = 0; n < MAX_DEVICES; n++) await db().delete(devKey(email, n));
+    for (const x of (await db().list({ prefix: `devnew/${eh(email)}/` })).blobs) await db().delete(x.key);
+    return json({ had });
+  }
+  if (path === "admin/grant") {
+    const email = goodEmail(b.email), v = HEX.test(b.season) && await get("season/" + b.season);
+    if (!v) throw new Fail(404, "gone", "Season enchukondi.");
+    await grant({ id: "manual_" + rid(), email, season: v.id, title: v.title, amount: 0, manual: true }, "");
+    return json({ ok: true });
+  }
+  throw new Fail(404, "none", "Not found");
+}
+__name(adminPost, "adminPost");
+var api_default = /* @__PURE__ */ __name(async (req, context) => {
+  const url = new URL(req.url), path = url.pathname.replace(/^\/api\//, ""), ip = context?.ip || "0";
+  try {
+    if (req.method === "GET") {
+      let m;
+      if (m = /^stream\/([0-9a-f]{16})$/.exec(path)) return await stream(req, m[1]);
+      if (m = /^thumb\/([0-9a-f]{16})$/.exec(path)) {
+        const t = await media().get("thumb-" + m[1], { type: "arrayBuffer" });
+        return t ? new Response(t, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
+      }
+      if (path === "catalog") {
+        const [all, groups, s, who, words, cps] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/")]);
+        const own = who ? await owned(who.email, s) : [], shown = all.filter(ready);
+        const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
+        return json({
+          site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
+          examples: shown.filter((v) => v.season === EX).map(pub),
+          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
+          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))),
+          me: who && { email: who.email },
+          ready: !!(s.rzpId && s.rzpSecret && s.gmail && s.gmailPass),
+          test: isTest(s),
+          support: s.support || "",
+          refund: s.refund || "",
+          about: s.about || "",
+          address: s.address || ""
+        });
+      }
+      if (path === "admin/data") {
+        if (!await isAdmin(req)) return json({ admin: false, setup: !await get("admin") });
+        await seed();
+        const s = await settings(), { blobs } = await db().list({ prefix: "sale/" });
+        const sales = (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => b.at - a.at);
+        return json({
+          admin: true,
+          site: { ...look(s), hero: s.hero || "" },
+          words: await get("words") || {},
+          seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })),
+          coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))),
+          videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })),
+          partSize: PART,
+          settings: { rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s) },
+          total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
+          count: sales.filter((x) => !x.test && !x.manual).length,
+          sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon: coupon2 }) => ({ email, title, amount, at, test, manual, coupon: coupon2 }))
+        });
+      }
+    }
+    if (req.method === "POST") {
+      if (req.headers.get("x-app") !== "loki") throw new Fail(403, "csrf", "Blocked");
+      if (path.startsWith("admin/") && !["admin/login", "admin/setup", "admin/logout"].includes(path)) {
+        if (!await isAdmin(req)) throw new Fail(401, "admin", "Admin login avvandi.");
+        return await adminPost(path, req, url);
+      }
+      return await publicPost(path, req, ip);
+    }
+    return json({ error: "Not found" }, 404);
+  } catch (e) {
+    if (e instanceof Fail) return json({ error: e.message, code: e.code }, e.status);
+    console.error(e);
+    return json({ error: "\u0C0F\u0C26\u0C4B \u0C24\u0C2A\u0C4D\u0C2A\u0C41 \u0C1C\u0C30\u0C3F\u0C17\u0C3F\u0C02\u0C26\u0C3F. \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.", code: "server" }, 500);
+  }
+}, "default");
+
+// worker/index.js
+var Shop = class extends DurableObject {
+  static {
+    __name(this, "Shop");
+  }
+  constructor(ctx, env2) {
+    super(ctx, env2);
+    globalThis.TEST_ENV = env2;
+    useStorage(ctx.storage);
+  }
+  fetch(req) {
+    return api_default(req, { ip: req.headers.get("cf-connecting-ip") || "0" });
+  }
+};
+var index_default = {
+  fetch(req, env2) {
+    if (!new URL(req.url).pathname.startsWith("/api/")) return env2.ASSETS.fetch(req);
+    return env2.SHOP.get(env2.SHOP.idFromName("main"), { locationHint: "apac" }).fetch(req);
+  }
+};
+export {
+  Shop,
+  index_default as default
+};
