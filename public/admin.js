@@ -1,0 +1,281 @@
+const $ = (q, r = document) => r.querySelector(q);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const rs = (n) => "₹" + Number(n).toLocaleString("en-IN");
+let D, busy = false, where = null;
+async function api(path, body, raw) {
+  let o;
+  try { const r = await fetch("/api/" + path, body ? { method: "POST", headers: { "x-app": "loki", "content-type": raw ? "application/octet-stream" : "application/json" }, body: raw ? body : JSON.stringify(body) } : {}); o = await r.json(); }
+  catch { throw Object.assign(new Error("Internet problem. Malli try cheyandi."), { net: true }); }
+  if (o.error) throw new Error(o.error);
+  return o;
+}
+function form(f, fn) {
+  const b = $("button.go", f), m = $(".msg", f);
+  f.onsubmit = async (e) => {
+    e.preventDefault(); if (b.disabled) return;
+    b.disabled = true; m.className = "msg"; m.textContent = "";
+    try { const t = await fn(new FormData(f), m); if (m.isConnected && t) { m.className = "msg good"; m.textContent = t; } } catch (x) { m.className = "msg err"; m.textContent = x.message; }
+    b.disabled = false;
+  };
+}
+const MSG = `<p class="msg" role="status"></p>`;
+async function start() {
+  const code = (/^#setup=([\w-]+)$/.exec(location.hash) || [])[1];
+  try { D = await api("admin/data"); } catch (e) { $("#app").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
+  $("#out").hidden = !D.admin;
+  if (D.admin) return where && D.seasons.concat({ id: "examples" }).some((s) => s.id === where) ? group(where) : home();
+  const first = D.setup;
+  $("#app").innerHTML = `<div class="box"><h2>${first ? "Admin password pettandi" : "Admin login"}</h2>${first && !code ? `<p>Chat lo vachina setup link open cheyandi.</p>` : `<form><label>Password${first ? "<small>Kaneesam 8 aksharalu. Evariki cheppakandi.</small>" : ""}<input type="password" name="password" minlength="8" required autocomplete="${first ? "new" : "current"}-password"></label>${MSG}<button class="go">${first ? "Password save cheyandi" : "Login"}</button></form>`}</div>`;
+  if ($("form")) form($("form"), async (d) => { await api(first ? "admin/setup" : "admin/login", { code, password: d.get("password") }); history.replaceState(null, "", location.pathname); await start(); });
+}
+const inGroup = (id) => D.videos.filter((v) => v.season === id);
+const pct = (v) => Math.floor((1 - v.price / v.mrp) * 100) || 1;
+const tag = (v) => `<span class="now">${rs(v.price)}</span>${v.mrp > v.price ? `<s class="was">${rs(v.mrp)}</s><span class="off">${pct(v)}% off</span>` : ""}`;
+const act = (q, fn) => document.querySelectorAll(q).forEach((b) => (b.onclick = async () => { const m = $("#lm"); try { await fn(b); } catch (e) { m.className = "msg err"; m.textContent = e.message; m.scrollIntoView({ block: "center" }); } }));
+const swap = (a, i) => { const ids = a.map((v) => v.id); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return ids; };
+function open(id) { where = id; id ? group(id) : home(); scrollTo(0, 0); }
+
+function home() {
+  where = null;
+  const s = D.settings, pay = s.rzpId && s.hasRzpSecret, mail = s.gmail && s.hasGmailPass, live = D.seasons.some((x) => x.live && inGroup(x.id).some((v) => v.ready));
+  const todo = [[inGroup("examples").length, "Example videos pettandi", "examples"], [D.seasons.length, "Season 1 create chesi dhara pettandi", "new"], [live, "Season lo videos upload cheyandi", D.seasons[0]?.id || "new"], [pay, "Razorpay keys pettandi (dabbu mee bank ki ravadaniki)", "set"], [mail, "Gmail App Password pettandi (OTP velladaniki)", "set"], [s.refund && s.support, "Refund rules, help email rayandi", "set"]];
+  $("#tb").textContent = s.test ? "Test mode: customers nijamaina dabbu kattaru. Ready ayyaka live keys pettandi." : "";
+  $("#app").innerHTML = `${todo.every((t) => t[0]) ? "" : `<div class="box"><h2>Meeru cheyalsinavi</h2><ol class="todo">${todo.map(([ok, t, go]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${t}</span><b>Ayyindi</b>` : `<button class="lnk" data-go="${go}">${t}</button>`}</li>`).join("")}</ol></div>`}
+  <div class="box"><p class="big">${rs(D.total)}</p><p>${D.count} sales</p></div>
+  <div class="box"><h2>Example videos</h2><p>Website paina free ga kanipistayi.</p><button class="card" data-go="examples"><b>${inGroup("examples").length} videos</b><em>Open</em></button></div>
+  <div class="box"><h2>Seasons</h2><p>Prathi season ki oka dhara. Kattina vallaki aa season lo anni videos open avutayi.</p>
+  ${D.seasons.map((x, i) => `<div class="card"><button data-go="${x.id}"><b>${esc(x.title)}</b><span class="price">${tag(x)}</span>${x.ends ? `<small>${x.over ? "Offer ayipoyindi, ippudu " + rs(x.mrp) : "Offer " + esc(x.ends) + " varaku"}</small>` : ""}<small>${inGroup(x.id).length} videos, <span class="st ${x.live ? "on" : "no"}">${!x.live ? "Daachi undi" : inGroup(x.id).some((v) => v.ready) ? "Website lo undi" : "Videos pettaka kanipistundi"}</span></small></button><div class="acts"><button class="lnk" data-go="${x.id}">Videos pettandi</button><button class="lnk" data-es="${x.id}">Dhara, peru maarchandi</button>${i ? `<button class="lnk" data-su="${i}">Paiki</button>` : ""}</div></div>`).join("")}
+  <button class="go" data-go="new">Kotha season pettandi</button><p class="msg" id="lm" role="status"></p></div>
+  <div class="box"><h2>Website ni maarchandi</h2><button class="card" data-go="look"><b>Peru, logo, links, paina video</b><em>Open</em></button><button class="card" data-go="words"><b>Prathi maata (Telugu, English)</b><em>Open</em></button><button class="card" data-go="colors"><b>Rangulu</b><em>Open</em></button><button class="card" data-go="parts"><b>Sections</b><em>Open</em></button><button class="card" data-go="extra"><b>Offer line, WhatsApp</b><em>Open</em></button><button class="card" data-go="coupons"><b>Coupon codes</b><em>${D.coupons.length || "Open"}</em></button></div>
+  <details id="set"><summary>Settings</summary>
+   <form id="fs"><h3>Dabbu (Razorpay)</h3>
+    <label>Razorpay Key ID<input name="rzpId" value="${esc(s.rzpId)}" placeholder="rzp_live_..." autocomplete="off" autocapitalize="off"></label>
+    <label>Razorpay Key Secret<small>${s.hasRzpSecret ? "Save ayyindi. Maarchadaniki matrame rayandi." : "Razorpay Dashboard lo API Keys daggara untundi."}</small><input name="rzpSecret" type="password" autocomplete="off"></label>
+    <h3>OTP (Gmail)</h3>
+    <label>Gmail address<small>OTP ee email nunchi velthundi.</small><input name="gmail" type="email" value="${esc(s.gmail)}" autocomplete="off"></label>
+    <label>Gmail App Password<small>${s.hasGmailPass ? "Save ayyindi. Maarchadaniki matrame rayandi." : "Mee normal Gmail password kaadu. myaccount.google.com/apppasswords lo 16 aksharalu vastayi."}</small><input name="gmailPass" type="password" autocomplete="off"></label>
+    <h3>Website kinda unde pages</h3>
+    <label>Help email<input name="support" type="email" value="${esc(s.support)}"></label>
+    <label>Mee peru, address, phone<small>Contact page lo andariki kanipistundi. Razorpay adagavachu.</small><textarea name="address" rows="3">${esc(s.address)}</textarea></label>
+    <label>Refund rules<small>Eppudu refund istaro, enni rojullo istaro rayandi.</small><textarea name="refund" rows="4">${esc(s.refund)}</textarea></label>
+    <label>Mee gurinchi<small>Khaaliga vadilesthe manam rasindi kanipistundi.</small><textarea name="about" rows="3">${esc(s.about)}</textarea></label>
+    ${MSG}<button class="go">Settings save cheyandi</button></form>
+   <button class="lnk" id="tm">Test email pampandi</button><br><button class="lnk" id="tp">Razorpay keys check cheyandi</button><p id="tr" role="status"></p></details>
+  <details><summary>Customer ki help</summary>
+   <form id="fd"><h3>Devices reset</h3><p class="hint">Customer phone maarchite leda login avvakapothe, valla 2 devices ni teeseyandi. Vallu OTP tho malli login avutaru.</p><label>Customer email<input name="email" type="email" required></label>${MSG}<button class="go">Devices reset cheyandi</button></form>
+   <form id="fg"><h3>Free access</h3><p class="hint">Website bayata dabbu kattina vallaki leda friends ki.</p><label>Email<input name="email" type="email" required></label><label>Season<select name="season" required>${D.seasons.map((v) => `<option value="${v.id}">${esc(v.title)}</option>`).join("")}</select></label>${MSG}<button class="go">Access ivvandi</button></form></details>
+  <div class="box"><h2>Sales</h2><div>${D.sales.map((x) => `<div class="sale"><span>${esc(x.email)}<br><small>${esc(x.title)}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></span><b>${x.coupon ? `<small>${esc(x.coupon)}</small> ` : ""}${x.manual ? "Free" : rs(x.amount)}${x.test ? " (test)" : ""}</b></div>`).join("") || "<p>Inka sales levu.</p>"}</div></div>`;
+  document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { const g = b.dataset.go; if (g === "new") editSeason(); else if (g === "look") editLook(); else if (g === "words") editWords(); else if (g === "colors") editColors(); else if (g === "parts") editParts(); else if (g === "extra") editExtra(); else if (g === "coupons") editCoupons(); else if (g === "set") { $("#set").open = true; $("#set").scrollIntoView(); } else open(g); }));
+  document.querySelectorAll("[data-es]").forEach((b) => (b.onclick = () => editSeason(D.seasons.find((x) => x.id === b.dataset.es))));
+  act("[data-su]", async (b) => { await api("admin/order", { kind: "season", ids: swap(D.seasons, +b.dataset.su) }); await start(); });
+  form($("#fs"), async (d) => { await api("admin/settings", Object.fromEntries(d)); await start(); $("#set").open = true; const m = $("#fs .msg"); m.className = "msg good"; m.textContent = "Settings save ayyayi."; });
+  form($("#fg"), async (d) => { await api("admin/grant", Object.fromEntries(d)); return "Access ichcharu. Vallu aa email tho login avvali."; });
+  form($("#fd"), async (d) => { const { had } = await api("admin/devices", Object.fromEntries(d)); return had ? `${had} device teesesaru. Ippudu malli login avvachu.` : "Ee email tho evaru login avvaledu."; });
+  const t = (id, path, say) => ($(id).onclick = async () => { const r = $("#tr"); r.className = ""; r.textContent = "Check chestunna..."; try { r.textContent = say(await api(path, {})); r.className = "good"; } catch (e) { r.textContent = e.message; r.className = "err"; } });
+  t("#tm", "admin/testmail", (o) => `${o.to} ki email vellindi. Inbox chudandi.`);
+  t("#tp", "admin/testpay", (o) => (o.test ? "Test keys pani chestunnayi." : "Live keys pani chestunnayi."));
+}
+
+function editSeason(v) {
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>${v ? esc(v.title) : "Kotha season"}</h2><form>
+   <label>Season peru<input name="title" maxlength="100" required value="${esc(v ? v.title : "Season " + (D.seasons.length + 1))}"></label>
+   <div class="row"><label>Original price ₹<input name="mrp" type="number" inputmode="numeric" min="1" step="1" required value="${v?.mrp ?? ""}"></label><label>Offer price ₹<input name="price" type="number" inputmode="numeric" min="1" step="1" required value="${v?.price ?? ""}"></label></div>
+   <p class="preview price" aria-live="polite"></p>
+   <label>Ee season lo em nerchukuntaru?<textarea name="desc" rows="3" maxlength="3000">${esc(v?.desc)}</textarea></label>
+   <label>Offer chivari date<small>Aa roju tarvata dhara daanantata ade original price ki marutundi. Khaaliga vadilesthe offer eppudu untundi.</small><input name="ends" type="date" value="${esc(v?.ends)}"></label>
+   ${v?.img ? `<img class="cover" src="${esc(v.img)}" alt="">` : ""}<label>Season photo<small>Avasaram aithe ne.</small><input name="photo" type="file" accept="image/*"></label>${v?.img ? `<label class="chk"><input name="nophoto" type="checkbox">Photo teeseyandi</label>` : ""}
+   <label class="chk"><input name="live" type="checkbox" ${!v || v.live ? "checked" : ""}>Website lo chupinchandi</label>
+   ${MSG}<button class="go">Save cheyandi</button></form>${v ? `<button class="lnk" id="del">Ee season delete cheyandi</button><p class="msg" id="lm"></p>` : ""}</div>`;
+  scrollTo(0, 0);
+  const f = $("form"), upd = () => { const a = +f.mrp.value, b = +f.price.value; $(".preview").innerHTML = !b ? "" : a < b ? `<span class="err">Original price takkuva undi</span>` : tag({ price: b, mrp: a }); };
+  f.mrp.oninput = f.price.oninput = upd; upd();
+  $("#bk").onclick = () => open(null);
+  form(f, async (d) => { const cover = d.get("nophoto") ? "" : await photoOf(d.get("photo")); const r = await api("admin/season", { cover, ends: d.get("ends"), id: v?.id, title: d.get("title"), mrp: +d.get("mrp"), price: +d.get("price"), desc: d.get("desc"), live: !!d.get("live") }); where = v ? null : r.id; await start(); scrollTo(0, 0); });
+  if (v) act("#del", async () => { if (confirm(`"${v.title}" delete cheyala?`)) { await api("admin/season-delete", { id: v.id }); where = null; await start(); } });
+}
+
+const photoOf = async (f) => (f?.size ? (await api("admin/thumb", await shrink(await createImageBitmap(f).catch(() => { throw new Error("Ee photo open avvaledu. JPG leda PNG pettandi."); })), true)).thumb : undefined);
+const page = (title, html) => { $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>${title}</h2>${html}</div>`; scrollTo(0, 0); $("#bk").onclick = () => open(null); };
+const saved = "Save ayyindi. Website lo maarindi.";
+const refresh = async () => { D = await api("admin/data"); };
+
+/* ---------- colours ---------- */
+function editColors() {
+  const P = [["Neelam, bangaram", "#1a41dc", "#ffc21a", "#eef2ff"], ["Akupacha, nimma", "#0b6b46", "#d9f24b", "#eefaf2"], ["Oodha, pink", "#5a2bd0", "#ff8fc0", "#f5f0ff"], ["Erupu, pasupu", "#b3202e", "#ffd23c", "#fff3f0"], ["Nalupu, orange", "#1c1f2b", "#ff9a3c", "#f3f4f7"], ["Samudram, teal", "#0a5f7a", "#5fe0cf", "#ebf8fa"]], c = { ...D.site.colors };
+  page("Rangulu", `<p>Okati enchukondi, leda mee sontha rangulu pettandi. Aksharalu chadavadaniki kashtam ayite, avi kasta mudurutayi.</p><div class="sws">${P.map(([n, a, b, g], i) => `<button data-p="${i}"><i style="background:linear-gradient(90deg,${a} 55%,${b} 55% 80%,${g} 80%)"></i>${n}</button>`).join("")}</div><form>
+   <div class="cols3"><label>Main rangu<input type="color" name="main"></label><label>Button rangu<input type="color" name="btn"></label><label>Background<input type="color" name="bg"></label></div>
+   <div class="pv" id="pv"><div class="pvt"><b>${esc(D.site.name)}</b><span class="now">₹299</span><span class="go">Button ila untundi</span></div><div class="pvb"><h3>Heading</h3><p>Text ila kanipistundi. <a>Link ila untundi</a></p></div></div>
+   ${MSG}<button class="go">Rangulu save cheyandi</button></form>`);
+  const f = $("form"), show = () => { for (const k in c) f[k].value = c[k]; window.THEME(c, $("#pv")); };
+  f.oninput = () => { for (const k in c) c[k] = f[k].value; show(); };
+  document.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { [, c.main, c.btn, c.bg] = P[b.dataset.p]; show(); })); show();
+  form(f, async () => { await api("admin/design", { colors: c }); D.site.colors = { ...c }; return saved; });
+}
+
+/* ---------- sections: order, hide, and the owner's own ---------- */
+const PN = { examples: "Example videos", seasons: "Seasons", how: "Ela konali", faq: "Prashnalu" };
+const bare = (p) => { const { img, ...x } = p; return x; };
+const saveParts = async (parts) => { await api("admin/design", { parts: parts.map(bare) }); await refresh(); };
+function editParts() {
+  const a = D.site.parts;
+  page("Sections", `<p>Home page lo ee order lo kanipistayi.</p>${a.map((p, i) => `<div class="card"><b>${esc(PN[p.id] || p.h || p.p?.slice(0, 40) || "Naa section")}</b><div><span class="st ${p.on ? "on" : "no"}">${p.on ? "Website lo undi" : "Daachi undi"}</span></div><div class="acts">${i ? `<button class="lnk" data-u="${i}">Paiki</button>` : ""}${i < a.length - 1 ? `<button class="lnk" data-u="${i + 1}">Kindaki</button>` : ""}${p.id === "seasons" ? "" : `<button class="lnk" data-h="${i}">${p.on ? "Daachandi" : "Chupinchandi"}</button>`}${PN[p.id] ? "" : `<button class="lnk" data-e="${i}">Edit</button><button class="lnk" data-x="${i}">Delete</button>`}</div></div>`).join("")}<button class="go" id="np">Naa sontha section pettandi</button><p class="msg" id="lm" role="status"></p>`);
+  const go = (q, fn) => act(q, async (b) => { const L = [...a]; if (fn(L, +Object.values(b.dataset)[0]) === false) return; await saveParts(L); editParts(); });
+  go("[data-u]", (L, i) => { [L[i - 1], L[i]] = [L[i], L[i - 1]]; }); go("[data-h]", (L, i) => { L[i] = { ...L[i], on: !L[i].on }; });
+  go("[data-x]", (L, i) => (confirm("Ee section delete cheyala?") ? void L.splice(i, 1) : false));
+  document.querySelectorAll("[data-e]").forEach((b) => (b.onclick = () => editPart(+b.dataset.e))); $("#np").onclick = () => editPart(-1);
+}
+function editPart(i) {
+  const p = D.site.parts[i] || { on: true };
+  page(i < 0 ? "Kotha section" : "Section edit", `<p class="hint">Udaharana: mee gurinchi, customers cheppinavi, kotha varthalu.</p><form>
+   <label>Heading (Telugu)<input name="h" maxlength="150" value="${esc(p.h)}"></label><label>Heading (English)<input name="hEn" maxlength="150" value="${esc(p.hEn)}"></label>
+   <label>Text (Telugu)<textarea name="p" rows="4">${esc(p.p)}</textarea></label><label>Text (English)<textarea name="pEn" rows="4">${esc(p.pEn)}</textarea></label>
+   ${p.img ? `<img class="cover" src="${esc(p.img)}" alt=""><label class="chk"><input name="nophoto" type="checkbox">Photo teeseyandi</label>` : ""}<label>Photo<input name="photo" type="file" accept="image/*"></label>
+   <label>Leda YouTube video link<input name="yt" value="${p.yt ? "https://youtu.be/" + esc(p.yt) : ""}"></label>
+   <label>Button peru (Telugu)<input name="btn" maxlength="80" value="${esc(p.btn)}"></label><label>Button peru (English)<input name="btnEn" maxlength="80" value="${esc(p.btnEn)}"></label><label>Button link<small>https://... leda seasons ki vellali ante #seasons</small><input name="url" autocapitalize="off" value="${esc(p.url)}"></label>
+   ${MSG}<button class="go">Save cheyandi</button></form>`);
+  $("#bk").onclick = editParts;
+  form($("form"), async (d) => { const o = Object.fromEntries(d), x = { ...bare(p), ...o, photo: d.get("nophoto") ? "" : (await photoOf(d.get("photo"))) || p.photo || "" }; delete x.nophoto; const L = [...D.site.parts]; i < 0 ? L.push(x) : (L[i] = x); await saveParts(L); editParts(); });
+}
+
+/* ---------- offer line and WhatsApp ---------- */
+function editExtra() {
+  const b = D.site.banner;
+  page("Offer line, WhatsApp", `<form><h3>Paina offer line</h3><label class="chk"><input name="on" type="checkbox" ${b.on ? "checked" : ""}>Website paina chupinchandi</label><label>Telugu<input name="te" maxlength="200" value="${esc(b.te)}" placeholder="Pandaga offer: Season 1 ₹299 ke"></label><label>English<input name="en" maxlength="200" value="${esc(b.en)}"></label><label>Nokkithe ekkadiki vellali<small>https://... leda #seasons. Khaaliga vadileyavachu.</small><input name="url" autocapitalize="off" value="${esc(b.url)}"></label>
+   <h3>WhatsApp button</h3><label>Mee WhatsApp number<small>Andariki kanipistundi. Khaaliga unte button undadu.</small><input name="wa" type="tel" value="${esc(D.site.wa)}" placeholder="91XXXXXXXXXX"></label>${MSG}<button class="go">Save cheyandi</button></form>`);
+  form($("form"), async (d) => { if (d.get("on") && !d.get("te") && !d.get("en")) throw new Error("Offer line lo text rayandi."); await api("admin/design", { banner: { on: !!d.get("on"), te: d.get("te"), en: d.get("en"), url: d.get("url") }, wa: d.get("wa") }); await refresh(); return saved; });
+}
+
+/* ---------- coupons ---------- */
+function editCoupons(c) {
+  page("Coupon codes", `${D.coupons.map((x) => `<div class="card"><b>${esc(x.code)}</b><div>${x.pct}% taggimpu, ${esc(D.seasons.find((s) => s.id === x.season)?.title || "anni seasons")}${x.ends ? `, ${esc(x.ends)} varaku` : ""}</div><div>${x.used}${x.max ? "/" + x.max : ""} mandi vaadaru, <span class="st ${x.on ? "on" : "no"}">${x.on ? "Pani chestundi" : "Aapi undi"}</span></div><div class="acts"><button class="lnk" data-t="${x.code}">${x.on ? "Aapandi" : "Malli on cheyandi"}</button><button class="lnk" data-x="${x.code}">Delete</button></div></div>`).join("")}<p class="msg" id="lm" role="status"></p>
+   <form><h3>Kotha coupon</h3><label>Code<input name="code" required maxlength="20" autocapitalize="characters" autocomplete="off" placeholder="LOKI20" style="text-transform:uppercase"></label><div class="row"><label>Taggimpu %<input name="pct" type="number" min="1" max="99" required inputmode="numeric"></label><label>Entha mandiki<input name="max" type="number" min="0" inputmode="numeric" placeholder="Limit ledu"></label></div>
+   <label>Season<select name="season"><option value="">Anni seasons</option>${D.seasons.map((s) => `<option value="${s.id}">${esc(s.title)}</option>`).join("")}</select></label><label>Chivari date<input name="ends" type="date"></label>${MSG}<button class="go">Coupon create cheyandi</button></form>`);
+  const again = async () => { await refresh(); editCoupons(); };
+  act("[data-t]", async (b) => { const x = D.coupons.find((y) => y.code === b.dataset.t); await api("admin/coupon", { ...x, on: !x.on }); await again(); });
+  act("[data-x]", async (b) => { if (confirm(`${b.dataset.x} delete cheyala?`)) { await api("admin/coupon-delete", { code: b.dataset.x }); await again(); } });
+  form($("form"), async (d) => { const o = Object.fromEntries(d); if (D.coupons.some((x) => x.code === o.code.trim().toUpperCase())) throw new Error("Ee code already undi."); await api("admin/coupon", { ...o, pct: +o.pct, max: +o.max || 0, on: true }); await again(); });
+}
+
+/* ---------- name, logo, links, top video ---------- */
+function editLook() {
+  const s = D.site, vids = inGroup("examples").filter((v) => v.ready && !v.yt && !v.ig);
+  const row = (l = { label: "", url: "" }) => `<div class="lk"><input aria-label="Link peru" placeholder="YouTube" value="${esc(l.label)}"><input aria-label="Link address" type="url" placeholder="https://..." value="${esc(l.url)}"><button type="button" aria-label="Link teeseyandi">&times;</button></div>`;
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>Peru, logo, links, paina video</h2><form>
+   <label>Website peru<input name="name" maxlength="60" required value="${esc(s.name)}"></label>
+   <div class="logo"><img src="${esc(s.logo)}" alt=""><label>Logo maarchandi<input name="logo" type="file" accept="image/*"></label></div>
+   <h3>Links</h3><p class="hint">YouTube, Instagram, WhatsApp, Telegram, edaina. Website lo rendu chotla kanipistayi.</p><div id="lks" class="box">${s.links.map(row).join("")}</div><button class="lnk" type="button" id="al">Inko link add cheyandi</button>
+   <label>Paina kanipinche video<small>Mee video kavali ante, mundu Example videos lo phone nunchi upload cheyandi.</small><select name="hero"><option value="">3D bhoomi, chandrudu (ippudu undedi)</option>${vids.map((v) => `<option value="${v.id}" ${s.hero === v.id ? "selected" : ""}>${esc(v.title)}</option>`).join("")}</select></label>
+   ${MSG}<button class="go">Save cheyandi</button></form></div>`;
+  scrollTo(0, 0); $("#bk").onclick = () => open(null);
+  $("#al").onclick = () => { $("#lks").insertAdjacentHTML("beforeend", row()); $("#lks .lk:last-child input").focus(); };
+  $("#lks").onclick = (e) => { if (e.target.tagName === "BUTTON") e.target.parentElement.remove(); };
+  form($("form"), async (d) => {
+    const f = d.get("logo"), body = { name: d.get("name"), hero: d.get("hero"), links: [...document.querySelectorAll(".lk")].map((r) => { const [a, b] = r.querySelectorAll("input"); return { label: a.value, url: b.value }; }) };
+    if (f?.size) body.logo = (await api("admin/thumb", await shrink(await createImageBitmap(f).catch(() => { throw new Error("Ee photo open avvaledu. JPG leda PNG pettandi."); })), true)).thumb;
+    await api("admin/site", body); D = await api("admin/data"); editLook(); const m = $("form .msg"); m.className = "msg good"; m.textContent = "Save ayyindi. Website lo maarindi.";
+  });
+}
+/* ---------- every word, in both languages ---------- */
+function editWords() {
+  const { te, en } = window.TEXT, W = { te: { ...D.words.te }, en: { ...D.words.en } };
+  const box = (l, k, n) => `<label>${n}<textarea rows="1" data-l="${l}" data-k="${k}" placeholder="Khaali">${esc(W[l][k] ?? window.TEXT[l][k])}</textarea></label>`;
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>Prathi maata</h2><p>Kavalsina maata marchi, kinda Save nokkandi. <b>{0}</b> unna chota dhara, email leda number vastundi, daanni teeseyakandi. Oka maata kanipinchakudadu ante <b>-</b> pettandi. Khaaliga vadilesthe patha maata vastundi.</p>
+   <label>Maata vethakandi<input type="search" id="q" placeholder="Season"></label></div><form>${window.TEXT_GROUPS.map(([g, K], i) => `<details ${i ? "" : "open"}><summary>${esc(g)}</summary>${K.map((k) => `<div class="two">${box("te", k, "Telugu")}${box("en", k, "English")}</div>`).join("")}</details>`).join("")}<div class="save">${MSG}<button class="go">Maatalu save cheyandi</button></div></form>`;
+  scrollTo(0, 0); let dirty = false;
+  $("form").oninput = () => (dirty = true);
+  $("#bk").onclick = () => { if (!dirty || confirm("Save cheyaledu. Venakki vellala?")) open(null); };
+  $("#q").oninput = (e) => { const q = e.target.value.trim().toLowerCase(); document.querySelectorAll("form details").forEach((d, i) => { let n = 0; d.querySelectorAll(".two").forEach((r) => { const hit = !q || [...r.querySelectorAll("textarea")].some((t) => t.value.toLowerCase().includes(q)); r.hidden = !hit; n += hit; }); d.hidden = !n; d.open = q ? true : !i; }); };
+  form($("form"), async () => {
+    const out = { te: {}, en: {} };
+    for (const t of document.querySelectorAll("[data-k]")) {
+      const { l, k } = t.dataset, v = t.value.trim(), base = window.TEXT[l][k];
+      if (v && v !== base) { if (base.includes("{0}") && v !== "-" && !v.includes("{0}")) { t.closest("details").open = true; t.focus(); throw new Error(`Ikkada {0} undali: "${base}"`); } out[l][k] = v; }
+    }
+    await api("admin/words", out); D.words = out; dirty = false; return "Save ayyindi. Website lo maarindi.";
+  });
+}
+
+/* ---------- the videos of one season, or the examples ---------- */
+function group(id) {
+  const ex = id === "examples", s = D.seasons.find((x) => x.id === id), a = inGroup(id);
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>${ex ? "Example videos" : esc(s.title)}</h2>${ex ? "<p>Ivi andariki free. Mee manchi videos pettandi.</p>" : `<p class="price">${tag(s)}</p>`}
+  ${ex ? `<form id="fy"><label>YouTube, Instagram video links<small>Okko line lo okko link. Okesari 50 varaku. Upload avasaram ledu, idi easy.</small><textarea name="links" rows="4" placeholder="https://youtube.com/shorts/..." required></textarea></label>${MSG}<button class="go">Links add cheyandi</button></form><p><b>Leda phone nunchi upload cheyandi:</b></p>` : ""}
+  <label class="pick">${ex ? "Videos enchukondi" : "Videos upload cheyandi"}<small>Okesari chala videos enchukovachu. MP4 best.</small><input id="files" type="file" accept="video/*" multiple></label>
+  <div id="up" hidden><progress max="1" value="0"></progress><p class="msg" id="um" role="status"></p></div><p class="msg" id="lm" role="status"></p></div>
+  <div class="box">${a.map((v, i) => `<div class="item"><span class="pic">${v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="">` : ""}</span><div><b>${i + 1}. ${esc(v.title)}</b><div><span class="st ${v.ready ? "on" : "no"}">${v.ready ? "Website lo undi" : "Daachi undi"}</span>${!ex && v.free ? ", free sample" : ""}${v.yt ? ", YouTube" : v.ig ? ", Instagram" : ""}</div><div class="acts"><button class="lnk" data-ed="${v.id}">Edit</button>${i ? `<button class="lnk" data-up="${i}">Paiki</button>` : ""}<button class="lnk" data-rm="${v.id}">Delete</button></div></div></div>`).join("") || "<p>Inka videos levu. Paina enchukondi.</p>"}</div>`;
+  $("#bk").onclick = () => { if (!busy || confirm("Upload aagipothundi. Venakki vellala?")) { busy = false; open(null); } };
+  if (ex) form($("#fy"), async (d) => { const r = await api("admin/links", { links: d.get("links") }); await start(); const m = $("#fy .msg"); m.className = "msg good"; m.textContent = `${r.added} videos add ayyayi.${r.skipped ? ` ${r.skipped} already unnayi.` : ""}`; });
+  act("[data-ed]", (b) => { if (!busy) editVideo(D.videos.find((v) => v.id === b.dataset.ed)); });
+  act("[data-up]", async (b) => { if (busy) return; await api("admin/order", { season: id, ids: swap(a, +b.dataset.up) }); await start(); });
+  act("[data-rm]", async (b) => { if (busy) return; const v = D.videos.find((x) => x.id === b.dataset.rm); if (confirm(`"${v.title}" ni website nunchi delete cheyala? Malli raadu.`)) { await api("admin/delete", { id: v.id }); await start(); } });
+  $("#files").onchange = async (e) => {
+    const files = [...e.target.files], m = $("#um"), p = $("progress"), bad = []; if (!files.length || busy) return;
+    e.target.disabled = true; $("#up").hidden = false; let ok = 0;
+    for (const [i, f] of files.entries()) {
+      const say = (t, k) => { m.className = "msg"; m.textContent = `${i + 1}/${files.length}: ${f.name}. ${t}`; p.value = (i + k) / files.length; };
+      try {
+        const u = await upload(f, say);
+        await api("admin/video", { season: id, title: f.name.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 150) || "Video", live: true, free: ex, file: u.file, thumb: u.thumb }); ok++;
+      } catch (x) { if (x.stop) return; bad.push(`${f.name}: ${x.message}`); }
+    }
+    await start(); const q = $("#lm"); q.className = bad.length ? "msg err" : "msg good"; q.textContent = `${ok} videos upload ayyayi.${bad.length ? " Kaanivi: " + bad.join(" ") : " Perlu maarchadaniki Edit nokkandi."}`;
+  };
+}
+async function upload(file, say) {
+  say("Chustunna...", 0);
+  const meta = await probe(file); let lock; try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+  const thumb = meta.shot ? (await api("admin/thumb", meta.shot, true)).thumb : "";
+  const up = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join(""), n = Math.ceil(file.size / D.partSize);
+  let i = 0, ok = 0; busy = true;
+  const work = async () => {
+    while (i < n && busy) {
+      const k = i++, part = file.slice(k * D.partSize, (k + 1) * D.partSize);
+      for (let t = 0; ; t++) try { await api(`admin/part?up=${up}&n=${k}`, part, true); break; } catch (e) { if (t >= 5 || !busy) throw e; await new Promise((r) => setTimeout(r, 1500 * 2 ** t)); }
+      ok++; if (busy) say(`${Math.floor((ok / n) * 100)}%. Ee page muyyakandi.`, ok / n);
+    }
+  };
+  try { await Promise.all([work(), work(), work()]); if (!busy) throw Object.assign(new Error("Aagindi"), { stop: true }); }
+  finally { busy = false; lock?.release().catch(() => {}); }
+  return { thumb, file: { up, size: file.size, mime: file.type && file.type !== "video/quicktime" ? file.type : "video/mp4", duration: meta.duration || 0 } };
+}
+function editVideo(v) {
+  const ex = v.season === "examples";
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>Video edit</h2><form>
+   <label>Title<input name="title" maxlength="150" required value="${esc(v.title)}"></label>
+   ${ex ? "" : `<label>Ee video lo em untundi?<textarea name="desc" rows="3" maxlength="3000">${esc(v.desc)}</textarea></label>`}
+   ${v.yt || v.ig ? "" : `<label>Ekkada undali<select name="season"><option value="examples">Example videos (free)</option>${D.seasons.map((s) => `<option value="${s.id}" ${s.id === v.season ? "selected" : ""}>${esc(s.title)}</option>`).join("")}</select></label>`}
+   ${v.yt || v.ig ? "" : `<label>Video maarchandi<small>Avasaram aithe ne.</small><input name="file" type="file" accept="video/*"></label>`}<label>Thumbnail photo<small>${v.ig ? "Instagram video ki photo meere pettali." : "Avasaram aithe ne."}</small><input name="photo" type="file" accept="image/*"></label>
+   ${ex ? "" : `<label class="chk"><input name="free" type="checkbox" ${v.free ? "checked" : ""}>Free sample (kattakunda chudavachu)</label>`}
+   <label class="chk"><input name="live" type="checkbox" ${v.live ? "checked" : ""}>Website lo chupinchandi</label>
+   <progress max="1" value="0" hidden></progress>${MSG}<button class="go">Save cheyandi</button></form></div>`;
+  scrollTo(0, 0);
+  const f = $("form");
+  $("#bk").onclick = () => { if (!busy || confirm("Upload aagipothundi. Venakki vellala?")) { busy = false; open(v.season); } };
+  form(f, async (d, m) => {
+    const body = { id: v.id, season: d.get("season") || v.season, title: d.get("title"), desc: d.get("desc") ?? v.desc, free: ex || !!d.get("free"), live: !!d.get("live") }, file = f.file?.files[0], photo = f.photo?.files[0];
+    if (file) { const p = $("progress"); p.hidden = false; try { Object.assign(body, await upload(file, (t, k) => { m.textContent = t; p.value = k; })); } catch (e) { if (e.stop) return; throw e; } }
+    if (photo) body.thumb = (await api("admin/thumb", await shrink(await createImageBitmap(photo).catch(() => { throw new Error("Ee photo open avvaledu. JPG leda PNG pettandi."); })), true)).thumb;
+    await api("admin/video", body); await start(); scrollTo(0, 0);
+  });
+}
+async function shrink(src, w = src.width, h = src.height) {
+  const k = Math.min(1, 1280 / Math.max(w, h)), c = document.createElement("canvas"); c.width = w * k; c.height = h * k;
+  c.getContext("2d").drawImage(src, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, "image/jpeg", 0.84));
+}
+// Reads length and one still; also catches files a browser cannot play.
+function probe(file) {
+  return new Promise((ok, no) => {
+    const v = document.createElement("video"), u = URL.createObjectURL(file); v.muted = v.playsInline = true; v.preload = "auto";
+    const end = (o) => { clearTimeout(t); URL.revokeObjectURL(u); ok(o); };
+    const t = setTimeout(() => end({ duration: v.duration || 0 }), 15000);
+    v.onerror = () => { clearTimeout(t); no(new Error("Ee video browser lo play avvadu. MP4 (H.264) ga export chesi pettandi.")); };
+    v.onloadeddata = () => { v.currentTime = Math.min(2, v.duration / 3); };
+    v.onseeked = async () => { try { end({ duration: v.duration, shot: await shrink(v, v.videoWidth, v.videoHeight) }); } catch { end({ duration: v.duration }); } };
+    v.src = u;
+  });
+}
+addEventListener("beforeunload", (e) => { if (busy) e.preventDefault(); });
+$("#site").onclick = () => { if (!busy) location.href = "/"; };
+$("#out").onclick = async () => { await api("admin/logout", {}); start(); };
+start();

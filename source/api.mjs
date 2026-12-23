@@ -1,0 +1,535 @@
+import crypto from "node:crypto";
+import { getStore } from "@netlify/blobs";
+import nodemailer from "nodemailer";
+import SETUP_HASH from "../lib/setup-hash.mjs";
+
+const PART = 4 * 1024 * 1024;           // one stored piece of a video; fits the 6 MB function limit
+const DAY = 86400e3;
+const env = (k) => process.env[k];
+const db = () => getStore({ name: "loki", consistency: "strong" });
+const media = () => getStore({ name: "loki-media", consistency: "strong" });
+
+class Fail extends Error { constructor(status, code, msg) { super(msg); this.status = status; this.code = code; } }
+const json = (o, status = 200, headers = {}) =>
+  new Response(JSON.stringify(o), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
+const get = (k) => db().get(k, { type: "json" });
+const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+const eh = (email) => sha(email).slice(0, 40);
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const rid = () => crypto.randomBytes(8).toString("hex");
+
+/* ---------- small helpers ---------- */
+let secretCache;
+async function secret() {
+  if (secretCache) return secretCache;
+  await db().set("secret", crypto.randomBytes(32).toString("hex"), { onlyIfNew: true });
+  return (secretCache = await db().get("secret"));
+}
+const mac = async (s) => crypto.createHmac("sha256", await secret()).update(s).digest("base64url");
+async function sign(o) { const p = Buffer.from(JSON.stringify(o)).toString("base64url"); return p + "." + (await mac(p)); }
+async function unsign(t, kind) {
+  const [p, m] = String(t || "").split(".");
+  if (!p || !m || !same(m, await mac(p))) return null;
+  const o = JSON.parse(Buffer.from(p, "base64url").toString());
+  return o.k === kind && o.x > Date.now() ? o : null;
+}
+// Each try claims a create-once slot, so parallel requests cannot get extra tries.
+async function takeSlot(prefix, max) {
+  const { blobs } = await db().list({ prefix: prefix + "/" });
+  for (let i = blobs.length; i < max; i++) {
+    const { modified } = await db().set(`${prefix}/${i}`, "1", { onlyIfNew: true });
+    if (modified) return true;
+  }
+  return false;
+}
+async function limit(kind, who, max, windowMs) {
+  const ok = await takeSlot(`rl/${kind}/${sha(who).slice(0, 24)}/${Math.floor(Date.now() / windowMs)}`, max);
+  if (!ok) throw new Fail(429, "slow", "చాలాసార్లు ప్రయత్నించారు. కొంతసేపు ఆగి మళ్లీ చేయండి.");
+}
+const scrypt = (pw, salt) => new Promise((r, j) => crypto.scrypt(pw, salt, 64, (e, k) => (e ? j(e) : r(k.toString("hex")))));
+async function hashPw(pw) { const salt = rid() + rid(); return { salt, hash: await scrypt(pw, salt), v: rid() }; }
+const checkPw = async (u, pw) => same(u.hash, await scrypt(pw, u.salt));
+function goodPw(pw) { if (typeof pw !== "string" || pw.length < 8 || pw.length > 200) throw new Fail(400, "pw", "Password కనీసం 8 అక్షరాలు ఉండాలి."); return pw; }
+function goodEmail(e) {
+  e = String(e || "").trim().toLowerCase();
+  if (e.length > 200 || !/^[^\s@<>"',;:\\]+@[^\s@<>"',;:\\]+\.[a-z]{2,}$/.test(e)) throw new Fail(400, "email", "Email సరిగ్గా లేదు. ఒకసారి చూడండి.");
+  return e;
+}
+const cookie = (name, val, age) => `${name}=${val}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${age}`;
+function readCookie(req, name) {
+  for (const c of (req.headers.get("cookie") || "").split(/;\s*/)) if (c.startsWith(name + "=")) return c.slice(name.length + 1);
+}
+
+/* ---------- people ---------- */
+const MAX_DEVICES = 2;
+const devKey = (email, n) => `dev/${eh(email)}/${n}`;
+function deviceName(ua = "") {
+  const os = /iPhone|iPad/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android phone" : /Windows/.test(ua) ? "Windows computer" : /Mac OS/.test(ua) ? "Mac" : "Device";
+  const br = /Instagram/.test(ua) ? "Instagram" : /FBAN|FBAV/.test(ua) ? "Facebook" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : "Browser";
+  return `${os}, ${br}`;
+}
+const devices = async (email) => (await Promise.all([...Array(MAX_DEVICES).keys()].map(async (n) => { const d = await get(devKey(email, n)); return d && { slot: n, ...d }; }))).filter(Boolean);
+// Each device takes one of two create-once slots, so two logins at the same moment cannot make a third.
+async function claimDevice(email, req) {
+  const old = await unsign(readCookie(req, "s"), "s"), id = old ? old.d : rid(), list = await devices(email);
+  let slot = list.find((d) => d.id === id)?.slot;
+  if (slot === undefined) {
+    if (list.length >= MAX_DEVICES) return null;
+    if (!(await takeSlot(`devnew/${eh(email)}/${Math.floor(Date.now() / (30 * DAY))}`, 8))) throw new Fail(429, "swaps", "ఈ నెలలో చాలా devices మార్చారు. మమ్మల్ని సంప్రదించండి.");
+    for (let n = 0; n < MAX_DEVICES && slot === undefined; n++)
+      if ((await db().setJSON(devKey(email, n), { id, name: deviceName(req.headers.get("user-agent") || ""), at: Date.now() }, { onlyIfNew: true })).modified) slot = n;
+    if (slot === undefined) return null;
+  }
+  return json({ ok: true }, 200, await seat({ e: email, n: slot, d: id }));
+}
+// One cookie holds the device's lasting id and, while logged in, whose seat it has.
+const seat = async (o) => ({ "set-cookie": cookie("s", await sign({ k: "s", ...o, x: Date.now() + 390 * DAY }), 390 * 86400) });
+async function me(req) {
+  const o = await unsign(readCookie(req, "s"), "s");
+  if (!o?.e) return null;
+  const d = await get(devKey(o.e, o.n));
+  return d && d.id === o.d ? { email: o.e, slot: o.n, device: o.d } : null;
+}
+const loginOr = async (email, req) => (await claimDevice(email, req)) ||
+  json({ full: true, devices: (await devices(email)).map(({ slot, name, at }) => ({ slot, name, at })), ticket: await sign({ k: "t", e: email, n: rid(), x: Date.now() + 15 * 60e3 }) });
+async function isAdmin(req) {
+  const o = await unsign(readCookie(req, "a"), "a");
+  if (!o) return false;
+  const a = await get("admin");
+  return !!a && a.v === o.v;
+}
+async function adminSession(v) { return { "set-cookie": cookie("a", await sign({ k: "a", v, x: Date.now() + 30 * DAY }), 30 * 86400) }; }
+
+/* ---------- settings, mail, Razorpay ---------- */
+const settings = async () => (await get("settings")) || {};
+const isTest = (s) => (s.rzpId || "").startsWith("rzp_test_");
+function mailer(s) {
+  if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email ఇంకా set చేయలేదు.");
+  const opt = env("TEST_SMTP_PORT")
+    ? { host: "127.0.0.1", port: +env("TEST_SMTP_PORT"), secure: false, ignoreTLS: true }
+    : { host: "smtp.gmail.com", port: 465, secure: true, auth: { user: s.gmail, pass: s.gmailPass } };
+  return nodemailer.createTransport({ ...opt, connectionTimeout: 15000 });
+}
+async function sendMail(s, to, subject, text, html) {
+  const t = mailer(s);
+  try { await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html }); }
+  catch (e) { console.error("mail failed", e.code || e.name); throw new Fail(502, "mail", "OTP email వెళ్లలేదు. కొంతసేపు ఆగి మళ్లీ ప్రయత్నించండి."); }
+}
+async function rzp(s, path, body) {
+  const r = await fetch((env("TEST_RZP_URL") || "https://api.razorpay.com") + "/v1" + path, {
+    method: body ? "POST" : "GET",
+    headers: { authorization: "Basic " + Buffer.from(s.rzpId + ":" + s.rzpSecret).toString("base64"), "content-type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20000),
+  });
+  const o = await r.json().catch(() => ({}));
+  if (!r.ok) { console.error("razorpay", path.split("/")[1], r.status, o?.error?.code); throw new Fail(502, "pay", "Payment service స్పందించలేదు. మళ్లీ ప్రయత్నించండి."); }
+  return o;
+}
+async function sendOtp(email, ip) {
+  const s = await settings();
+  mailer(s);
+  await limit("otp-ip", ip, 20, 3600e3);
+  await limit("otp", email, 6, 3600e3);
+  const code = String(crypto.randomInt(0, 1e6)).padStart(6, "0"), n = rid();
+  await db().setJSON("otp/" + eh(email), { h: await mac("otp" + n + code), n, x: Date.now() + 10 * 60e3 });
+  await sendMail(s, email, `${code} - ${s.name || "LOKI EXPLAINS"} OTP`,
+    `మీ OTP: ${code}\n\nఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.\nమీరు అడగకపోతే ఈ email ని వదిలేయండి.`,
+    `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Login కి మీ OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>ఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.</p><p style="color:#667">మీరు అడగకపోతే ఈ email ని వదిలేయండి.</p></div>`);
+}
+
+/* ---------- purchases ---------- */
+async function owned(email, s) {
+  const { blobs } = await db().list({ prefix: `own/${eh(email)}/` });
+  const recs = await Promise.all(blobs.map((b) => get(b.key)));
+  return recs.filter((r) => r && (!r.test || isTest(s))).map((r) => r.season);   // test payments stop counting once live keys are in
+}
+async function grant(o, paymentId) {
+  const rec = { season: o.season, order: o.id, payment: paymentId, test: !!o.test, at: Date.now() };
+  const key = `own/${eh(o.email)}/${o.season}`;
+  const old = await get(key);
+  if (!old || (old.test && !rec.test)) await db().setJSON(key, rec);
+  await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
+  if (o.coupon) await db().set(`cuse/${o.coupon}/${o.id}`, "1");
+  await db().delete(`pend/${eh(o.email)}/${o.id}`);
+}
+// Accept only money Razorpay itself reports as captured for the right order and amount.
+async function settle(s, o, p) {
+  if (p.order_id !== o.id || p.amount !== o.amount * 100 || p.currency !== "INR") return false;
+  if (p.status === "authorized") p = await rzp(s, `/payments/${p.id}/capture`, { amount: p.amount, currency: "INR" });
+  if (p.status !== "captured") return false;
+  await grant(o, p.id);
+  return true;
+}
+// Someone who paid but closed the page: ask Razorpay when they next sign in.
+async function recover(email, s) {
+  if (!s.rzpId) return;
+  const { blobs } = await db().list({ prefix: `pend/${eh(email)}/` });
+  for (const b of blobs.slice(-10)) {
+    try {
+      const o = await get("order/" + b.key.split("/").pop());
+      if (!o || o.test !== isTest(s)) continue;
+      const { items = [] } = await rzp(s, `/orders/${o.id}/payments`);
+      for (const p of items) if (["captured", "authorized"].includes(p.status) && (await settle(s, o, p))) break;
+      if (Date.now() - o.at > 3 * DAY) await db().delete(b.key);
+    } catch (e) { console.error("recover", e.message); }
+  }
+}
+
+/* ---------- videos ---------- */
+const EX = "examples";                // free showcase; every other group is a paid season
+const list = async (prefix) => {
+  const { blobs } = await db().list({ prefix });
+  return (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => a.pos - b.pos || (a.id < b.id ? -1 : 1));
+};
+const HEXC = /^#[0-9a-f]{6}$/;
+const PARTS = ["examples", "seasons", "how", "faq"];   // built-in sections of the home page
+// After the offer's last day (Indian time) the season goes back to its original price by itself.
+const offerOn = (v) => !v.ends || Date.now() <= Date.parse(v.ends + "T23:59:59+05:30");
+const priceOf = (v) => (offerOn(v) ? v.price : v.mrp);
+async function coupon(code, season) {
+  const c = await get("coupon/" + String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20));
+  if (!c || !c.on || (c.season && c.season !== season.id) || (c.ends && !offerOn(c)) || (c.max && (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length >= c.max)) throw new Fail(404, "coupon", "ఈ coupon పనిచేయదు.");
+  return { code: c.code, pct: c.pct, price: Math.max(1, Math.round((priceOf(season) * (100 - c.pct)) / 100)) };
+}
+const seasons = () => list("season/"), videos = () => list("video/");
+const ready = (v) => v.live && !!(v.file || v.yt || v.ig);
+const look = (s) => ({ name: s.name || "LOKI EXPLAINS", logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg", links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
+  colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" }, banner: s.banner || { on: false, te: "", en: "", url: "" }, wa: s.wa || "",
+  parts: (s.parts || PARTS.map((id) => ({ id, on: true }))).map((p) => (p.photo ? { ...p, img: `/api/thumb/${p.photo}` } : p)) });
+const pub = (v) => ({ id: v.id, title: v.title, desc: v.desc, duration: v.duration, free: !!v.free, yt: v.yt || "", ig: v.ig || "", thumb: v.thumb ? `/api/thumb/${v.thumb}` : null });
+const nextPos = (a) => Math.max(-1, ...a.map((x) => x.pos)) + 1;
+async function stream(req, id) {
+  const [m, s, v] = await Promise.all([me(req), settings(), get("video/" + id)]);
+  if (!v || !v.file) return new Response("Not found", { status: 404 });
+  const open = v.live && (v.free || v.season === EX || (m && (await owned(m.email, s)).includes(v.season)));
+  if (!open && !(await isAdmin(req))) return new Response("Not allowed", { status: 403 });
+  const { size, up, mime } = v.file;
+  const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.get("range") || "bytes=0-");
+  let start = 0, end = size - 1;
+  if (r) {
+    if (r[1] === "" && r[2] !== "") start = Math.max(0, size - +r[2]);
+    else { start = +(r[1] || 0); if (r[2] !== "") end = Math.min(end, +r[2]); }
+  }
+  if (start > end || start >= size) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  const n = Math.floor(start / PART);
+  end = Math.min(end, (n + 1) * PART - 1);
+  const buf = await media().get(`${up}/${n}`, { type: "arrayBuffer" });
+  if (!buf) return new Response("Missing part", { status: 500 });
+  return new Response(buf.slice(start - n * PART, end - n * PART + 1), {
+    status: 206,
+    headers: { "content-type": mime, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1), "cache-control": "private, no-store" },
+  });
+}
+async function dropMedia(up) {
+  const { blobs } = await media().list({ prefix: up + "/" });
+  await Promise.all(blobs.map((b) => media().delete(b.key)));
+}
+
+/* ---------- routes ---------- */
+const HEX = /^[0-9a-f]{16}$/;
+async function publicPost(path, req, ip) {
+  const b = await req.json().catch(() => ({}));
+  switch (path) {
+    case "order": {
+      const s = await settings(), m = await me(req), email = m ? m.email : goodEmail(b.email);
+      const v = HEX.test(b.season) && (await get("season/" + b.season));
+      if (!v || !v.live || !(await videos()).some((x) => x.season === v.id && ready(x))) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
+      if (!s.rzpId || !s.rzpSecret || !s.gmail || !s.gmailPass) throw new Fail(503, "soon", "కొనుగోలు త్వరలో మొదలవుతుంది.");
+      await limit("order", ip, 40, 3600e3);
+      await recover(email, s);
+      if ((await owned(email, s)).includes(v.id)) throw new Fail(409, "owned", "ఈ email తో ఈ season ఇప్పటికే కొన్నారు. Login అయి చూడండి.");
+      const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
+      const r = await rzp(s, "/orders", { amount: due * 100, currency: "INR", receipt: v.id, notes: { item: v.title.slice(0, 200) } });
+      const o = { id: r.id, email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: isTest(s), at: Date.now() };
+      await db().setJSON("order/" + o.id, o);
+      await db().set(`pend/${eh(email)}/${o.id}`, "1");
+      return json({ key: s.rzpId, order: o.id, amount: due * 100, title: v.title, email });
+    }
+    case "coupon": {
+      await limit("coupon", ip, 30, 3600e3);
+      const v = HEX.test(b.season) && (await get("season/" + b.season));
+      if (!v || !v.live) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
+      return json(await coupon(b.code, v));
+    }
+    case "verify": {
+      const s = await settings(), id = String(b.order || ""), pay = String(b.payment || "");
+      if (!/^order_\w{6,40}$/.test(id) || !/^pay_\w{6,40}$/.test(pay)) throw new Fail(400, "bad", "Payment వివరాలు సరిగ్గా లేవు.");
+      const good = crypto.createHmac("sha256", s.rzpSecret || rid()).update(id + "|" + pay).digest("hex");
+      if (!same(good, b.signature)) throw new Fail(400, "bad", "Payment ని నిర్ధారించలేకపోయాం.");
+      const o = await get("order/" + id);
+      if (!o) throw new Fail(404, "bad", "Order దొరకలేదు.");
+      if (!(await get("sale/" + id)) && !(await settle(s, o, await rzp(s, "/payments/" + pay))))
+        throw new Fail(202, "wait", "Payment ఇంకా నిర్ధారణ అవుతోంది. కొన్ని నిమిషాల్లో ఇదే email తో login అవ్వండి.");
+      const m = await me(req);
+      if (m && m.email === o.email) return json({ next: "watch", email: o.email });
+      let mailError = null;
+      try { await sendOtp(o.email, ip); } catch (e) { mailError = e.message; }
+      return json({ next: "otp", email: o.email, mailError });
+    }
+    case "otp": {
+      const email = goodEmail(b.email), s = await settings();
+      await limit("otp-ask", ip, 30, 3600e3);
+      await recover(email, s);
+      if (!(await owned(email, s)).length)
+        throw new Fail(404, "none", "ఈ email తో ఇంకా కొనలేదు. Payment చేసినప్పుడు ఇచ్చిన email రాయండి.");
+      await sendOtp(email, ip);
+      return json({ ok: true });
+    }
+    case "otp-check": {
+      const email = goodEmail(b.email), k = "otp/" + eh(email), o = await get(k);
+      if (!o || o.x < Date.now()) throw new Fail(400, "old", "OTP గడువు అయిపోయింది. కొత్తది పంపమనండి.");
+      if (!(await takeSlot(`try/${o.n}`, 5))) throw new Fail(429, "old", "5 సార్లు తప్పు OTP. కొత్తది పంపమనండి.");
+      if (!same(o.h, await mac("otp" + o.n + String(b.code || "").trim()))) throw new Fail(400, "otp", "OTP తప్పు. Email లో ఉన్న 6 అంకెలు రాయండి.");
+      if (!(await db().set("used/" + o.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "old", "ఈ OTP వాడేశారు. కొత్తది పంపమనండి.");
+      await db().delete(k);
+      return await loginOr(email, req);
+    }
+    case "device": {
+      const t = await unsign(b.ticket, "t"), slot = Number(b.slot);
+      if (!t || ![0, 1].includes(slot) || !(await db().set("ticket/" + t.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "old", "సమయం అయిపోయింది. OTP మళ్లీ తీసుకోండి.");
+      await db().delete(devKey(t.e, slot));
+      return await loginOr(t.e, req);
+    }
+    case "logout": { const m = await me(req); if (m) await db().delete(devKey(m.email, m.slot)); return json({ ok: true }, 200, m ? await seat({ d: m.device }) : { "set-cookie": cookie("s", "", 0) }); }
+    case "admin/setup": {
+      await limit("setup", ip, 10, 3600e3);
+      if (!same(sha(String(b.code || "")), SETUP_HASH)) throw new Fail(403, "code", "Setup link tappu.");
+      const a = await hashPw(goodPw(b.password));
+      if (!(await db().setJSON("admin", a, { onlyIfNew: true })).modified) throw new Fail(409, "done", "Admin password already pettaru. Login avvandi.");
+      return json({ ok: true }, 200, await adminSession(a.v));
+    }
+    case "admin/login": {
+      await limit("admin", ip, 10, 900e3);
+      const a = await get("admin");
+      if (!a) throw new Fail(409, "setup", "Mundu setup link open chesi password pettandi.");
+      if (!(await checkPw(a, String(b.password || "").slice(0, 200)))) throw new Fail(401, "wrong", "Password tappu.");
+      return json({ ok: true }, 200, await adminSession(a.v));
+    }
+    case "admin/logout": return json({ ok: true }, 200, { "set-cookie": cookie("a", "", 0) });
+  }
+  throw new Fail(404, "none", "Not found");
+}
+
+async function adminPost(path, req, url) {
+  if (path === "admin/part") {
+    const up = url.searchParams.get("up"), n = +url.searchParams.get("n");
+    if (!HEX.test(up) || !Number.isInteger(n) || n < 0 || n > 2000) throw new Fail(400, "bad", "Bad part");
+    const buf = await req.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > PART) throw new Fail(400, "bad", "Bad part size");
+    await media().set(`${up}/${n}`, buf);
+    return json({ ok: true });
+  }
+  if (path === "admin/thumb") {
+    const buf = await req.arrayBuffer(), h = new Uint8Array(buf.slice(0, 3));
+    if (buf.byteLength > 2e6 || h[0] !== 0xff || h[1] !== 0xd8) throw new Fail(400, "bad", "Photo JPEG avvali.");
+    const id = rid();
+    await media().set("thumb-" + id, buf);
+    return json({ thumb: id });
+  }
+  const b = await req.json().catch(() => ({}));
+  if (path === "admin/video") {
+    const old = b.id ? HEX.test(b.id) && (await get("video/" + b.id)) : null;
+    if (b.id && !old) throw new Fail(404, "gone", "Video ledu.");
+    const season = b.season || old?.season;
+    if (old && season !== old.season && (old.yt || old.ig) && season !== EX) throw new Fail(400, "bad", "YouTube, Instagram links ni season lo pettalemu. Video file upload cheyandi.");
+    if (season !== EX && !(HEX.test(season) && (await get("season/" + season)))) throw new Fail(404, "gone", "Season ledu.");
+    const title = String(b.title || "").trim().slice(0, 150);
+    if (!title) throw new Fail(400, "bad", "Title rayandi.");
+    let file = old?.file || null, duration = old?.duration || 0;
+    if (b.file) {
+      const { up, size, mime } = b.file;
+      if (!HEX.test(up) || !Number.isInteger(size) || size < 1 || !/^video\/[\w.+-]+$/.test(mime)) throw new Fail(400, "bad", "Video file sarigga ledu.");
+      const { blobs } = await media().list({ prefix: up + "/" });
+      if (blobs.length !== Math.ceil(size / PART)) throw new Fail(400, "bad", "Upload purthi kaledu. Malli try cheyandi.");
+      if (file && file.up !== up) await dropMedia(file.up);
+      file = { up, size, mime }; duration = Math.max(0, Math.round(+b.file.duration || 0));
+    }
+    if (b.thumb && !HEX.test(b.thumb)) throw new Fail(400, "bad", "Photo sarigga ledu.");
+    const v = { id: old?.id || rid(), season, title, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, free: !!b.free, file, yt: old?.yt || "", ig: old?.ig || "", duration, thumb: b.thumb || old?.thumb || "", pos: old ? old.pos : nextPos(await videos()) };
+    await db().setJSON("video/" + v.id, v);
+    return json({ id: v.id });
+  }
+  if (path === "admin/links") {
+    const ids = [...new Set([...String(b.links || "").matchAll(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})(?![\w-])/g)].map((m) => m[1]))].slice(0, 50);
+    const reels = [...new Set([...String(b.links || "").matchAll(/instagram\.com\/(?:[\w.]+\/)?(?:reels?|p|tv)\/([\w-]{5,40})/g)].map((m) => m[1]))].slice(0, 50);
+    if (!ids.length && !reels.length) throw new Fail(400, "bad", "YouTube leda Instagram video links kanipinchaledu. Okko line lo okko link pettandi.");
+    const have = await videos(), start = nextPos(have), fresh = ids.filter((id) => !have.some((v) => v.yt === id));
+    await Promise.all(fresh.map(async (yt, i) => {
+      const o = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + yt), { signal: AbortSignal.timeout(8000) }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+      const id = rid();
+      await db().setJSON("video/" + id, { id, season: EX, title: String(o.title || "LOKI EXPLAINS").slice(0, 150), desc: "", live: true, free: true, file: null, yt, duration: 0, thumb: "", pos: start + i });
+    }));
+    const newReels = reels.filter((c) => !have.some((v) => v.ig === c));
+    await Promise.all(newReels.map((ig, i) => { const id = rid(); return db().setJSON("video/" + id, { id, season: EX, title: "Instagram Reel", desc: "", live: true, free: true, file: null, yt: "", ig, duration: 0, thumb: "", pos: start + fresh.length + i }); }));
+    return json({ added: fresh.length + newReels.length, skipped: ids.length + reels.length - fresh.length - newReels.length });
+  }
+  if (path === "admin/season") {
+    const old = b.id ? HEX.test(b.id) && (await get("season/" + b.id)) : null;
+    if (b.id && !old) throw new Fail(404, "gone", "Season ledu.");
+    const title = String(b.title || "").trim().slice(0, 100), price = Number(b.price), mrp = Number(b.mrp || b.price);
+    if (!title) throw new Fail(400, "bad", "Season peru rayandi.");
+    if (!Number.isInteger(price) || price < 1 || price > 100000) throw new Fail(400, "bad", "Offer price ₹1 nunchi undali (paise lekunda).");
+    if (!Number.isInteger(mrp) || mrp < price || mrp > 100000) throw new Fail(400, "bad", "Original price, offer price kante takkuva undakudadu.");
+    if (b.ends && !/^\d{4}-\d\d-\d\d$/.test(b.ends)) throw new Fail(400, "bad", "Offer date sarigga ledu.");
+    if (b.cover && !HEX.test(b.cover)) throw new Fail(400, "bad", "Photo sarigga ledu.");
+    const v = { id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    await db().setJSON("season/" + v.id, v);
+    return json({ id: v.id });
+  }
+  if (path === "admin/season-delete") {
+    const v = HEX.test(b.id) && (await get("season/" + b.id));
+    if (!v) throw new Fail(404, "gone", "Season ledu.");
+    if ((await videos()).some((x) => x.season === v.id)) throw new Fail(409, "bad", "Mundu ee season lo videos delete cheyandi.");
+    await db().delete("season/" + v.id);
+    return json({ ok: true });
+  }
+  if (path === "admin/order") {
+    const kind = b.kind === "season" ? "season" : "video", all = kind === "season" ? await seasons() : (await videos()).filter((v) => v.season === b.season), ids = Array.isArray(b.ids) ? b.ids : [];
+    if (ids.length !== all.length || !all.every((v) => ids.includes(v.id))) throw new Fail(409, "bad", "Page refresh chesi malli try cheyandi.");
+    const spots = all.map((v) => v.pos).sort((x, y) => x - y);
+    await Promise.all(all.map((v) => { const pos = spots[ids.indexOf(v.id)]; return pos === v.pos ? 0 : db().setJSON(`${kind}/${v.id}`, { ...v, pos }); }));
+    return json({ ok: true });
+  }
+  if (path === "admin/delete") {
+    const v = HEX.test(b.id) && (await get("video/" + b.id));
+    if (!v) throw new Fail(404, "gone", "Video ledu.");
+    await db().delete("video/" + v.id);
+    if (v.file) await dropMedia(v.file.up);
+    return json({ ok: true });
+  }
+  if (path === "admin/settings") {
+    const s = await settings();
+    const set = (k, re, msg) => { if (b[k]) { const x = String(b[k]).replace(/\s/g, ""); if (!re.test(x)) throw new Fail(400, "bad", msg); s[k] = x; } };
+    set("rzpId", /^rzp_(test|live)_\w+$/, "Razorpay Key ID 'rzp_live_' leda 'rzp_test_' tho modalavvali.");
+    set("rzpSecret", /^\w{10,}$/, "Razorpay Key Secret sarigga ledu.");
+    set("gmail", /^[^\s@]+@[^\s@]+\.\w+$/, "Gmail address sarigga ledu.");
+    set("gmailPass", /^[a-z]{16}$/i, "Gmail App Password 16 aksharalu untundi.");
+    if (b.support !== undefined) s.support = b.support ? goodEmail(b.support) : "";
+    for (const k of ["refund", "about", "address"]) if (b[k] !== undefined) s[k] = String(b[k]).trim().slice(0, 3000);
+    await db().setJSON("settings", s);
+    return json({ ok: true });
+  }
+  if (path === "admin/site") {
+    const s = await settings(), name = String(b.name || "").trim().slice(0, 60);
+    if (!name) throw new Fail(400, "bad", "Website peru rayandi.");
+    if (b.logo && !HEX.test(b.logo)) throw new Fail(400, "bad", "Logo sarigga ledu.");
+    const links = (Array.isArray(b.links) ? b.links : []).slice(0, 12).map((l) => ({ label: String(l.label || "").trim().slice(0, 60), url: String(l.url || "").trim().slice(0, 500) })).filter((l) => l.label || l.url);
+    for (const l of links) if (!l.label || !/^https:\/\/[^\s"'<>]+$/.test(l.url)) throw new Fail(400, "bad", `Link ki peru, https:// tho address rendu undali: ${l.label || l.url}`);
+    const h = b.hero ? HEX.test(b.hero) && (await get("video/" + b.hero)) : null;
+    if (b.hero && !(h && h.file && h.season === EX)) throw new Fail(400, "bad", "Paina pettadaniki upload chesina example video enchukondi.");
+    await db().setJSON("settings", { ...s, name, logo: b.logo || s.logo || "", links, hero: h ? h.id : "" });
+    return json({ ok: true });
+  }
+  if (path === "admin/design") {
+    const s = await settings(), t = (x, n) => String(x || "").trim().slice(0, n), url = (x, what) => { x = t(x, 500); if (x && !/^(https:\/\/[^\s"'<>]+|#[a-z0-9-]+)$/.test(x)) throw new Fail(400, "bad", `${what}: link https:// tho modalavvali.`); return x; };
+    if (b.colors) { for (const k of ["main", "btn", "bg"]) if (!HEXC.test(b.colors[k])) throw new Fail(400, "bad", "Rangu sarigga ledu."); s.colors = { main: b.colors.main, btn: b.colors.btn, bg: b.colors.bg }; }
+    if (b.banner) s.banner = { on: !!b.banner.on, te: t(b.banner.te, 200), en: t(b.banner.en, 200), url: url(b.banner.url, "Offer line") };
+    if (b.wa !== undefined) { const n = String(b.wa).replace(/\D/g, ""); if (n && (n.length < 10 || n.length > 15)) throw new Fail(400, "bad", "WhatsApp number 91 tho kalipi rayandi."); s.wa = n.length === 10 ? "91" + n : n; }
+    if (b.parts) {
+      if (!Array.isArray(b.parts) || b.parts.length > 30 || !PARTS.every((p) => b.parts.some((x) => x.id === p))) throw new Fail(400, "bad", "Sections sarigga levu.");
+      s.parts = b.parts.map((p) => {
+        if (PARTS.includes(p.id)) return { id: p.id, on: p.id === "seasons" || !!p.on };
+        const yt = p.yt ? /(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/|^)([\w-]{11})(?![\w-])/.exec(String(p.yt)) : null;
+        if (p.yt && !yt) throw new Fail(400, "bad", "Section lo YouTube link sarigga ledu.");
+        const o = { id: HEX.test(p.id) ? p.id : rid(), on: !!p.on, h: t(p.h, 150), hEn: t(p.hEn, 150), p: t(p.p, 3000), pEn: t(p.pEn, 3000), btn: t(p.btn, 80), btnEn: t(p.btnEn, 80), url: url(p.url, "Section button"), yt: yt ? yt[1] : "", photo: HEX.test(p.photo) ? p.photo : "" };
+        if (!o.h && !o.p && !o.photo && !o.yt) throw new Fail(400, "bad", "Section khaaliga undi. Heading leda text rayandi.");
+        return o;
+      });
+    }
+    await db().setJSON("settings", s);
+    return json({ ok: true });
+  }
+  if (path === "admin/coupon") {
+    const code = String(b.code || "").trim().toUpperCase(), pct = Number(b.pct), max = Number(b.max || 0);
+    if (!/^[A-Z0-9]{3,20}$/.test(code)) throw new Fail(400, "bad", "Coupon code: English aksharalu, numbers matrame. Udaharana LOKI20.");
+    if (!Number.isInteger(pct) || pct < 1 || pct > 99) throw new Fail(400, "bad", "Taggimpu 1 nunchi 99% varaku undali.");
+    if (!Number.isInteger(max) || max < 0) throw new Fail(400, "bad", "Entha mandi ane number sarigga ledu.");
+    if (b.season && !(HEX.test(b.season) && (await get("season/" + b.season)))) throw new Fail(404, "gone", "Season ledu.");
+    if (b.ends && !/^\d{4}-\d\d-\d\d$/.test(b.ends)) throw new Fail(400, "bad", "Date sarigga ledu.");
+    const old = await get("coupon/" + code);
+    await db().setJSON("coupon/" + code, { code, pct, max, season: b.season || "", ends: b.ends || "", on: b.on !== false, pos: old?.pos ?? Date.now() });
+    return json({ ok: true });
+  }
+  if (path === "admin/coupon-delete") { if (/^[A-Z0-9]{3,20}$/.test(b.code)) await db().delete("coupon/" + b.code); return json({ ok: true }); }
+  if (path === "admin/words") {
+    const words = {};
+    for (const l of ["te", "en"]) { words[l] = {}; for (const [k, v] of Object.entries(b[l] || {}).slice(0, 300)) if (/^\w{1,30}$/.test(k) && typeof v === "string" && v.trim()) words[l][k] = v.trim().replace(/[<>]/g, "").replace(/"/g, "\u201d").slice(0, 5000); }
+    await db().setJSON("words", words);
+    return json({ ok: true });
+  }
+  if (path === "admin/testmail") {
+    const s = await settings();
+    await sendMail(s, s.gmail, "LOKI EXPLAINS test email", "OTP email pani chestundi.");
+    return json({ ok: true, to: s.gmail });
+  }
+  if (path === "admin/testpay") {
+    const s = await settings();
+    if (!s.rzpId || !s.rzpSecret) throw new Fail(400, "bad", "Razorpay keys save cheyandi.");
+    await rzp(s, "/payments?count=1");
+    return json({ ok: true, test: isTest(s) });
+  }
+  if (path === "admin/devices") {
+    const email = goodEmail(b.email), had = (await devices(email)).length;
+    for (let n = 0; n < MAX_DEVICES; n++) await db().delete(devKey(email, n));
+    for (const x of (await db().list({ prefix: `devnew/${eh(email)}/` })).blobs) await db().delete(x.key);
+    return json({ had });
+  }
+  if (path === "admin/grant") {
+    const email = goodEmail(b.email), v = HEX.test(b.season) && (await get("season/" + b.season));
+    if (!v) throw new Fail(404, "gone", "Season enchukondi.");
+    await grant({ id: "manual_" + rid(), email, season: v.id, title: v.title, amount: 0, manual: true }, "");
+    return json({ ok: true });
+  }
+  throw new Fail(404, "none", "Not found");
+}
+
+export default async (req, context) => {
+  const url = new URL(req.url), path = url.pathname.replace(/^\/api\//, ""), ip = context?.ip || "0";
+  try {
+    if (req.method === "GET") {
+      let m;
+      if ((m = /^stream\/([0-9a-f]{16})$/.exec(path))) return await stream(req, m[1]);
+      if ((m = /^thumb\/([0-9a-f]{16})$/.exec(path))) {
+        const t = await media().get("thumb-" + m[1], { type: "arrayBuffer" });
+        return t ? new Response(t, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
+      }
+      if (path === "catalog") {
+        const [all, groups, s, who, words, cps] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/")]);
+        const own = who ? await owned(who.email, s) : [], shown = all.filter(ready);
+        const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
+        return json({
+          site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
+          examples: shown.filter((v) => v.season === EX).map(pub),
+          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
+          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), me: who && { email: who.email }, ready: !!(s.rzpId && s.rzpSecret && s.gmail && s.gmailPass), test: isTest(s), support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
+        });
+      }
+      if (path === "admin/data") {
+        if (!(await isAdmin(req))) return json({ admin: false, setup: !(await get("admin")) });
+        const s = await settings(), { blobs } = await db().list({ prefix: "sale/" });
+        const sales = (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => b.at - a.at);
+        return json({
+          admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
+          settings: { rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s) },
+          total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
+          sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon }) => ({ email, title, amount, at, test, manual, coupon })),
+        });
+      }
+    }
+    if (req.method === "POST") {
+      if (req.headers.get("x-app") !== "loki") throw new Fail(403, "csrf", "Blocked");
+      if (path.startsWith("admin/") && !["admin/login", "admin/setup", "admin/logout"].includes(path)) {
+        if (!(await isAdmin(req))) throw new Fail(401, "admin", "Admin login avvandi.");
+        return await adminPost(path, req, url);
+      }
+      return await publicPost(path, req, ip);
+    }
+    return json({ error: "Not found" }, 404);
+  } catch (e) {
+    if (e instanceof Fail) return json({ error: e.message, code: e.code }, e.status);
+    console.error(e);
+    return json({ error: "ఏదో తప్పు జరిగింది. మళ్లీ ప్రయత్నించండి.", code: "server" }, 500);
+  }
+};
+export const config = { path: "/api/*" };
