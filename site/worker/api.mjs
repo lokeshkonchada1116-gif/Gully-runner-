@@ -404,6 +404,13 @@ async function adminPost(path, req, url) {
     await Promise.all(all.map((v) => { const pos = spots[ids.indexOf(v.id)]; return pos === v.pos ? 0 : db().setJSON(`${kind}/${v.id}`, { ...v, pos }); }));
     return json({ ok: true });
   }
+  if (path === "admin/video-clear") {   // takes the video away but keeps the lesson's name and place
+    const v = HEX.test(b.id) && (await get("video/" + b.id));
+    if (!v || !v.file) throw new Fail(404, "gone", "Video ledu.");
+    await db().setJSON("video/" + v.id, { ...v, file: null, duration: 0, thumb: "" });
+    await dropMedia(v.file.up);
+    return json({ ok: true });
+  }
   if (path === "admin/delete") {
     const v = HEX.test(b.id) && (await get("video/" + b.id));
     if (!v) throw new Fail(404, "gone", "Video ledu.");
