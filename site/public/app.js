@@ -169,11 +169,18 @@ async function done() {
   if (id) goTo(id); else account();
 }
 function login(email = "", note = "") {
-  show(`<h2 id="sheetT">${T.logH}</h2><p class="${note ? "good" : ""}">${esc(note || T.logP)}</p><form><label>Email<input name="email" type="email" autocomplete="email" required value="${esc(email)}"></label>${ERR}<button class="go">${T.send}</button></form>`);
+  show(`<h2 id="sheetT">${T.logH}</h2><p class="${note ? "good" : ""}">${esc(note || T.logP)}</p><form><label>Email<input name="email" type="email" autocomplete="email" required value="${esc(email)}"></label>${ERR}<button class="go">${T.send}</button></form><button class="lnk" id="hl">${T.helpL}</button>`);
+  $("#hl").onclick = () => help($("[name=email]", sheet).value);
   onForm(async (d) => { await api("otp", d); otp(d.email); });
 }
+function help(email) {
+  const wa = C.site?.wa;
+  show(`<h2 id="sheetT">${T.helpH}</h2><p class="pre">${esc(T.helpP)}</p><button class="go" id="lg">${T.login}</button>${wa ? `<a class="go" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener">WhatsApp</a>` : ""}${C.support ? `<p>${T.pContact}: <a href="mailto:${esc(C.support)}">${esc(C.support)}</a></p>` : ""}`);
+  $("#lg").onclick = () => login(email);
+}
 function otp(email, note = "", mailError = "") {
-  show(`<h2 id="sheetT">${T.otpH}</h2>${note ? `<p class="good">${esc(note)}</p>` : ""}${mailError ? "" : `<p>${esc(T.otpP(email))}</p>`}<form><label>OTP<input class="otp" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>${ERR}<button class="go">${T.otpGo}</button></form><button class="lnk" id="rs"></button>`);
+  show(`<h2 id="sheetT">${T.otpH}</h2>${note ? `<p class="good">${esc(note)}</p>` : ""}${mailError ? "" : `<p>${esc(T.otpP(email))}</p>`}<form><label>OTP<input class="otp" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>${ERR}<button class="go">${T.otpGo}</button></form><button class="lnk" id="rs"></button><br><button class="lnk" id="hl">${T.helpL}</button>`);
+  $("#hl").onclick = () => help(email);
   $(".err", sheet).textContent = mailError || "";
   const b = $("#rs"); let n = mailError ? 0 : 45;
   const tick = () => { if (!b.isConnected) return; b.disabled = n > 0; b.textContent = n > 0 ? T.wait(n) : T.re; if (n-- > 0) setTimeout(tick, 1000); };

@@ -203,6 +203,11 @@ function goodPw(pw) {
   return pw;
 }
 __name(goodPw, "goodPw");
+function goodAdminPw(pw) {
+  if (typeof pw !== "string" || pw.length < 8 || pw.length > 200) throw new Fail(400, "pw", "Kotha password kaneesam 8 aksharalu undali.");
+  return pw;
+}
+__name(goodAdminPw, "goodAdminPw");
 function goodEmail(e) {
   e = String(e || "").trim().toLowerCase();
   if (e.length > 200 || !/^[^\s@<>"',;:\\]+@[^\s@<>"',;:\\]+\.[a-z]{2,}$/.test(e)) throw new Fail(400, "email", "Email \u0C38\u0C30\u0C3F\u0C17\u0C4D\u0C17\u0C3E \u0C32\u0C47\u0C26\u0C41. \u0C12\u0C15\u0C38\u0C3E\u0C30\u0C3F \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
@@ -511,6 +516,50 @@ async function publicPost(path, req, ip) {
       if (!await checkPw(a, String(b.password || "").slice(0, 200))) throw new Fail(401, "wrong", "Password tappu.");
       return json({ ok: true }, 200, await adminSession(a.v));
     }
+    // Forgot the admin password: a code goes to the owner's own Gmail from Settings, never to an address typed here.
+    case "admin/forgot": {
+      await limit("forgot", ip, 10, 36e5);
+      const s = await settings();
+      if (!await get("admin")) throw new Fail(409, "setup", "Mundu setup link open chesi password pettandi.");
+      if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "Gmail inka set avvaledu, anduke code raadu. Mee backup code vadandi.");
+      await limit("forgot-all", "admin", 6, 36e5);
+      const code = String(crypto2.randomInt(0, 1e6)).padStart(6, "0"), n = rid();
+      await db().setJSON("aotp", { h: await mac("aotp" + n + code), n, x: Date.now() + 10 * 6e4 });
+      await sendMail(
+        s,
+        s.gmail,
+        `${code} - Admin password code`,
+        `Admin password marchadaniki code: ${code}
+
+Idi 10 nimishalu pani chestundi. Evariki cheppakandi.
+Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.`,
+        `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Admin password marchadaniki code:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Idi 10 nimishalu pani chestundi. Evariki cheppakandi.</p><p style="color:#667">Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.</p></div>`
+      );
+      return json({ ok: true });
+    }
+    case "admin/reset": {
+      await limit("areset", ip, 10, 9e5);
+      const pw = goodAdminPw(b.password), raw = String(b.code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 40);
+      if (!await get("admin")) throw new Fail(409, "setup", "Mundu setup link open chesi password pettandi.");
+      let backup = false;
+      if (/^\d{6}$/.test(raw)) {
+        const o = await get("aotp");
+        if (!o || o.x < Date.now()) throw new Fail(400, "old", "Code time ayipoyindi. Kotha code teesukondi.");
+        if (!await takeSlot(`try/${o.n}`, 5)) throw new Fail(429, "old", "5 sarlu tappu code. Kotha code teesukondi.");
+        if (!same(o.h, await mac("aotp" + o.n + raw))) throw new Fail(400, "otp", "Code tappu. Email lo unna 6 ankelu rayandi.");
+        if (!(await db().set("used/" + o.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "old", "Ee code vadesaru. Kotha code teesukondi.");
+      } else {
+        const k = await get("abackup");
+        if (!k || !same(k.h, sha(raw))) throw new Fail(400, "otp", "Code tappu. Malli chusi rayandi.");
+        if (!(await db().set("used/" + k.n, "1", { onlyIfNew: true })).modified) throw new Fail(400, "old", "Ee backup code vadesaru.");
+        await db().delete("abackup");
+        backup = true;
+      }
+      const a = await hashPw(pw);
+      await db().setJSON("admin", a);
+      await db().delete("aotp");
+      return json({ ok: true, backup }, 200, await adminSession(a.v));
+    }
     case "admin/logout":
       return json({ ok: true }, 200, { "set-cookie": cookie("a", "", 0) });
   }
@@ -716,6 +765,44 @@ async function adminPost(path, req, url) {
     await rzp(s, "/payments?count=1");
     return json({ ok: true, test: isTest(s) });
   }
+  if (path === "admin/password" || path === "admin/backup") {
+    await limit("apw", "admin", 10, 9e5);
+    if (!await checkPw(await get("admin"), String(b.old || "").slice(0, 200))) throw new Fail(400, "wrong", "Ippati password tappu.");
+    if (path === "admin/password") {
+      const a = await hashPw(goodAdminPw(b.password));
+      await db().setJSON("admin", a);
+      return json({ ok: true }, 200, await adminSession(a.v));
+    }
+    const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", c = Array.from({ length: 16 }, () => abc[crypto2.randomInt(abc.length)]).join("");
+    await db().setJSON("abackup", { h: sha(c), n: rid(), at: Date.now() });
+    return json({ code: c.match(/.{4}/g).join("-") });
+  }
+  if (path === "admin/move") {
+    const from = goodEmail(b.from), to = goodEmail(b.to);
+    if (from === to) throw new Fail(400, "bad", "Rendu emails okate unnayi.");
+    const own = (await db().list({ prefix: `own/${eh(from)}/` })).blobs, pend = (await db().list({ prefix: `pend/${eh(from)}/` })).blobs;
+    if (!own.length && !pend.length) throw new Fail(404, "none", "Paatha email tho emi konaledu. Sales list lo chudandi.");
+    for (const x of own) {
+      const rec = await get(x.key), k = `own/${eh(to)}/${rec.season}`, have = await get(k);
+      if (!have || have.test && !rec.test) await db().setJSON(k, rec);
+      await db().delete(x.key);
+    }
+    for (const x of pend) {
+      const id = x.key.split("/").pop(), o = await get("order/" + id);
+      if (o) {
+        await db().setJSON("order/" + id, { ...o, email: to });
+        await db().set(`pend/${eh(to)}/${id}`, "1");
+      }
+      await db().delete(x.key);
+    }
+    for (const x of (await db().list({ prefix: "sale/" })).blobs) {
+      const r = await get(x.key);
+      if (r?.email === from) await db().setJSON(x.key, { ...r, email: to });
+    }
+    for (let n = 0; n < MAX_DEVICES; n++) await db().delete(devKey(from, n));
+    await db().delete("otp/" + eh(from));
+    return json({ moved: own.length });
+  }
   if (path === "admin/devices") {
     const email = goodEmail(b.email), had = (await devices(email)).length;
     for (let n = 0; n < MAX_DEVICES; n++) await db().delete(devKey(email, n));
@@ -772,16 +859,16 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))),
           videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })),
           partSize: PART,
-          settings: { rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s) },
+          settings: { rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
           count: sales.filter((x) => !x.test && !x.manual).length,
-          sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon: coupon2 }) => ({ email, title, amount, at, test, manual, coupon: coupon2 }))
+          sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon: coupon2, payment }) => ({ email, title, amount, at, test, manual, coupon: coupon2, payment }))
         });
       }
     }
     if (req.method === "POST") {
       if (req.headers.get("x-app") !== "loki") throw new Fail(403, "csrf", "Blocked");
-      if (path.startsWith("admin/") && !["admin/login", "admin/setup", "admin/logout"].includes(path)) {
+      if (path.startsWith("admin/") && !["admin/login", "admin/setup", "admin/logout", "admin/forgot", "admin/reset"].includes(path)) {
         if (!await isAdmin(req)) throw new Fail(401, "admin", "Admin login avvandi.");
         return await adminPost(path, req, url);
       }

@@ -70,6 +70,9 @@ window.TEXT = {
   "pend": "Payment ఇంకా నిర్ధారణ కాలేదు",
   "pendP": "మళ్లీ కట్టకండి. కొన్ని నిమిషాల తర్వాత {0} తో login అవ్వండి.",
   "paid": "Payment పూర్తయింది.",
+  "helpL": "Login అవ్వలేకపోతున్నారా?",
+  "helpH": "Login కి సహాయం",
+  "helpP": "Password: ఈ website కి password లేదు. Email, OTP ఉంటే చాలు.\n\nOTP రాలేదా: Spam, Promotions folders చూడండి. Payment చేసినప్పుడు ఇచ్చిన email సరిగ్గా రాశారో చూడండి.\n\nఏ email ఇచ్చారో గుర్తులేదా: మీ emails లో \"Razorpay\" అని వెతకండి. Payment receipt వచ్చిన email అదే కావచ్చు.\n\nEmail తప్పుగా రాశారా, లేదా ఆ email పోయిందా: మీ Payment ID (pay_ తో మొదలవుతుంది) తో మాకు message చేయండి. చూసి, మీ videos ని కొత్త email కి మారుస్తాం.\n\nOTP ని ఎవరికీ చెప్పకండి. మేము కూడా అడగం.",
   "logH": "OTP తో login",
   "logP": "Payment చేసినప్పుడు ఇచ్చిన email రాయండి.",
   "send": "OTP పంపండి",
@@ -187,6 +190,9 @@ window.TEXT = {
   "pend": "Your payment isn't confirmed yet",
   "pendP": "Don't pay again. Log in with {0} after a few minutes.",
   "paid": "Payment complete.",
+  "helpL": "Can't log in?",
+  "helpH": "Help with login",
+  "helpP": "Password: this website has no password. You only need your email and the OTP.\n\nNo OTP: check the Spam and Promotions folders, and check that you typed the email you paid with.\n\nForgot which email: search your inboxes for \"Razorpay\". The one with the payment receipt may be it.\n\nWrong or lost email: message us with your Payment ID (it starts with pay_). We'll check it and move your videos to your new email.\n\nNever share your OTP. We won't ask for it either.",
   "logH": "Log in with OTP",
   "logP": "Type the email you used when you paid.",
   "send": "Send OTP",
@@ -236,4 +242,4 @@ window.TEXT = {
   "err_coupon": "That coupon doesn't work."
  }
 };
-window.TEXT_GROUPS = [["Paina kanipinchedi", ["h1", "cap", "script", "s0", "s1", "s2", "s3", "s4", "once", "all", "none", "noneP", "wa"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "locked", "ends"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty"]], ["Payment", ["email", "emailHint", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_old", "err_otp", "err_server", "err_coupon"]]];
+window.TEXT_GROUPS = [["Paina kanipinchedi", ["h1", "cap", "script", "s0", "s1", "s2", "s3", "s4", "once", "all", "none", "noneP", "wa"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "locked", "ends"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty"]], ["Payment", ["email", "emailHint", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_old", "err_otp", "err_server", "err_coupon"]]];
