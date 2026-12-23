@@ -101,7 +101,9 @@ async function isAdmin(req) {
 async function adminSession(v) { return { "set-cookie": cookie("a", await sign({ k: "a", v, x: Date.now() + 30 * DAY }), 30 * 86400) }; }
 
 /* ---------- settings, mail, Razorpay ---------- */
-const settings = async () => (await get("settings")) || {};
+// Starting text for the footer pages. The admin page can change or empty each one.
+const PAGES = {"refund": "కింది సందర్భాల్లో payment చేసిన 7 రోజుల్లో మాకు message చేయండి (Contact page చూడండి):\n1. ఒకే season కి రెండుసార్లు payment అయితే\n2. Payment అయినా videos open కాకపోతే, మేం కూడా సరిచేయలేకపోతే\n\nవివరాలు చూసి, మీరు payment చేసిన account కే డబ్బు తిరిగి పంపిస్తాం. Bank ని బట్టి డబ్బు రావడానికి 5 నుంచి 7 పని దినాలు పట్టవచ్చు.\n\nఇది digital course. Videos open అయ్యాక, నచ్చలేదని refund ఇవ్వలేము.\n\nRefund within 7 days if you were charged twice, or if the videos do not open and we cannot fix it. No refund after the videos have opened.", "about": "నేను Lokesh Konchada. LOKI EXPLAINS లో science విషయాలను 3D videos తో తెలుగులో చెబుతాను. అలాంటి videos ఎలా చేయాలో ఈ website లో మొదటి నుంచి నేర్పిస్తాను.", "address": "Lokesh Konchada\nLOKI EXPLAINS\nVizianagaram, Andhra Pradesh 535218\n\nInstagram: @loki_explains03"};
+const settings = async () => ({ ...PAGES, ...((await get("settings")) || {}) });
 const isTest = (s) => (s.rzpId || "").startsWith("rzp_test_");
 function mailer(s) {
   if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email ఇంకా set చేయలేదు.");
