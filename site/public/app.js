@@ -190,6 +190,7 @@ async function upiCheck(w) {
 async function upiOk(w) {
   want = w.season; waiting(null);
   if (C.me?.email === w.email) return done();
+  try { return await after(await api("upi-open", { order: w.order })); } catch {}
   show(`<h2 id="sheetT">${T.uOkH}</h2><p class="good">${esc(T.uOkP(w.email))}</p><button class="go" id="lg">${T.uOkB}</button><p class="err" role="alert"></p>`);
   $("#lg").onclick = async (e) => { const b = e.currentTarget; b.disabled = true; try { await api("otp", { email: w.email }); otp(w.email); } catch (x) { $(".err", sheet).textContent = x.message; b.disabled = false; } };
 }

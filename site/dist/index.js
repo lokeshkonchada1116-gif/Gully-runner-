@@ -284,10 +284,19 @@ function mailer(s) {
 __name(mailer, "mailer");
 async function sendMail(s, to, subject, text, html) {
   const t = mailer(s);
+  const flag = /* @__PURE__ */ __name(async (bad) => {
+    const c = await get("settings") || {};
+    if (!!c.mailBad !== bad) await db().setJSON("settings", { ...c, mailBad: bad });
+  }, "flag");
   try {
     await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html });
+    await flag(false);
   } catch (e) {
     console.error("mail failed", e.code || e.name);
+    if (e.code === "SMTP535" || e.code === "SMTP534") {
+      await flag(true);
+      throw new Fail(502, "mail", "Gmail login avvaledu: Gmail address leda App Password tappu. Ade Gmail account lo kotha App Password teesukoni Settings lo pettandi.");
+    }
     throw new Fail(502, "mail", "Email \u0C35\u0C46\u0C33\u0C4D\u0C32\u0C32\u0C47\u0C26\u0C41. \u0C15\u0C4A\u0C02\u0C24\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.");
   }
 }
@@ -494,6 +503,13 @@ async function publicPost(path, req, ip) {
     case "upi-status": {
       const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && await get("order/" + id);
       return json({ state: o ? o.state : "gone" });
+    }
+    case "upi-open": {
+      const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && await get("order/" + id), s = await settings();
+      if (!o || o.state !== "ok" || Date.now() - o.paidAt > 7 * DAY) throw new Fail(400, "link", "OTP \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.");
+      const { blobs } = await db().list({ prefix: `own/${eh(o.email)}/` }), own = await Promise.all(blobs.map((x) => get(x.key)));
+      if (own.length !== 1 || own[0].order !== o.id || (await devices(o.email)).length || !(await db().set("uopen/" + o.id, "1", { onlyIfNew: true })).modified) throw new Fail(400, "link", "OTP \u0C24\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.");
+      return await loginOr(o.email, req);
     }
     case "open": {
       const t = await unsign(b.token, "l"), m = await me(req);
@@ -720,7 +736,7 @@ async function adminPost(path, req, url) {
     return json({ ok: true });
   }
   if (path === "admin/settings") {
-    const s = await settings();
+    const s = await settings(), was = s.gmail;
     const set = /* @__PURE__ */ __name((k, re, msg) => {
       if (b[k]) {
         const x = String(b[k]).replace(/\s/g, "");
@@ -741,7 +757,14 @@ async function adminPost(path, req, url) {
     if (b.support !== void 0) s.support = b.support ? goodEmail(b.support) : "";
     for (const k of ["refund", "about", "address"]) if (b[k] !== void 0) s[k] = String(b[k]).trim().slice(0, 3e3);
     await db().setJSON("settings", s);
-    return json({ ok: true });
+    let mail = "";
+    if (s.gmail && s.gmailPass && (b.gmailPass || s.gmail !== was || s.mailBad)) try {
+      await sendMail(s, s.gmail, "LOKI EXPLAINS test email", "OTP email pani chestundi.");
+      mail = "ok";
+    } catch (e) {
+      mail = e.message;
+    }
+    return json({ ok: true, mail });
   }
   if (path === "admin/site") {
     const s = await settings(), name = String(b.name || "").trim().slice(0, 60);
@@ -943,7 +966,7 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))),
           videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })),
           partSize: PART,
-          settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
+          settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
           count: sales.filter((x) => !x.test && !x.manual).length,
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon: coupon2, utr, paidAt }) => ({ id, email, title, amount, coupon: coupon2, utr, at: paidAt })),

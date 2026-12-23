@@ -48,9 +48,9 @@ function open(id) { where = id; id ? group(id) : home(); scrollTo(0, 0); }
 
 function home() {
   where = null;
-  const s = D.settings, pay = s.upiId || (s.rzpId && s.hasRzpSecret), mail = s.gmail && s.hasGmailPass, live = D.seasons.some((x) => x.live && inGroup(x.id).some((v) => v.ready));
+  const s = D.settings, pay = s.upiId || (s.rzpId && s.hasRzpSecret), mail = s.gmail && s.hasGmailPass && !s.mailBad, live = D.seasons.some((x) => x.live && inGroup(x.id).some((v) => v.ready));
   const todo = [[inGroup("examples").length, "Example videos pettandi", "examples"], [D.seasons.some((x) => x.live), "Season 1 dhara pettandi, website lo chupinchandi", D.seasons[0] ? "es" : "new"], [live, "Season lo videos upload cheyandi", D.seasons[0]?.id || "new"], [pay, "UPI ID leda Razorpay keys pettandi (dabbu mee bank ki ravadaniki)", "set"], [mail, "Gmail App Password pettandi (OTP velladaniki)", "set"], [s.refund && s.support, "Refund rules, help email rayandi", "set"], [s.backup, "Backup code teesukondi (password marchipothe pani kostundi)", "sec"]];
-  $("#tb").textContent = s.test ? "Test mode: customers nijamaina dabbu kattaru. Ready ayyaka live keys pettandi." : "";
+  $("#tb").textContent = s.mailBad ? "Email lu vellatledu: Gmail mee App Password ni oppukoledu. Settings lo sari cheyandi." : s.test ? "Test mode: customers nijamaina dabbu kattaru. Ready ayyaka live keys pettandi." : "";
   $("#app").innerHTML = `${todo.every((t) => t[0]) ? "" : `<div class="box"><h2>Meeru cheyalsinavi</h2><ol class="todo">${todo.map(([ok, t, go]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${t}</span><b>Ayyindi</b>` : `<button class="lnk" data-go="${go}">${t}</button>`}</li>`).join("")}</ol></div>`}
   ${D.claims.length || s.payBy === "upi" ? `<div class="box" id="cl"><h2>Confirm cheyalsina payments${D.claims.length ? ` (${D.claims.length})` : ""}</h2>${D.claims.length ? `<p class="warn">Mundu mee bank leda UPI app lo dabbu vachindo, UTR kalisinda chudandi. Screenshot ni nammakandi.</p>` : "<p>Ippudu emi levu.</p>"}${D.claims.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${esc(x.title)}${x.coupon ? ", " + esc(x.coupon) : ""}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><button class="go" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><div class="acts"><button class="lnk del" data-no="${x.id}">Dabbu raaledu</button></div></div>`).join("")}<p class="msg" id="cm" role="status"></p><button class="lnk" id="cr">Refresh</button></div>` : ""}
   <div class="box"><p class="big">${rs(D.total)}</p><p>${D.count} sales</p></div>
@@ -68,7 +68,7 @@ function home() {
     <label>Razorpay Key Secret<small>${s.hasRzpSecret ? "Save ayyindi. Maarchadaniki matrame rayandi." : "Razorpay Dashboard lo API Keys daggara untundi."}</small><input name="rzpSecret" type="password" autocomplete="off"></label>
     <h3>OTP (Gmail)</h3>
     <label>Gmail address<small>OTP ee email nunchi velthundi.</small><input name="gmail" type="email" value="${esc(s.gmail)}" autocomplete="off"></label>
-    <label>Gmail App Password<small>${s.hasGmailPass ? "Save ayyindi. Maarchadaniki matrame rayandi." : "Mee normal Gmail password kaadu. myaccount.google.com/apppasswords lo 16 aksharalu vastayi."}</small><input name="gmailPass" type="password" autocomplete="off"></label>
+    <label>Gmail App Password<small>${s.hasGmailPass ? "Save ayyindi. Maarchadaniki matrame rayandi." : "Mee normal Gmail password kaadu. myaccount.google.com/apppasswords lo 16 aksharalu vastayi."} Paina rasina Gmail account lone teesukovali.</small><input name="gmailPass" type="password" autocomplete="off"></label>
     <h3>Website kinda unde pages</h3>
     <label>Help email<input name="support" type="email" value="${esc(s.support)}"></label>
     <label>Mee peru, address, phone<small>Contact page lo andariki kanipistundi. Razorpay adagavachu.</small><textarea name="address" rows="3">${esc(s.address)}</textarea></label>
@@ -103,7 +103,7 @@ function home() {
     catch (e) { b.checked = !on; b.disabled = false; const m = $("#lm"); m.className = "msg err"; m.textContent = e.message; }
   }));
   act("[data-su]", async (b) => { await api("admin/order", { kind: "season", ids: swap(D.seasons, +b.dataset.su) }); await start(); });
-  form($("#fs"), async (d) => { await api("admin/settings", Object.fromEntries(d)); await start(); $("#set").open = true; const m = $("#fs .msg"); m.className = "msg good"; m.textContent = "Settings save ayyayi."; });
+  form($("#fs"), async (d) => { const r = await api("admin/settings", Object.fromEntries(d)); await start(); $("#set").open = true; const m = $("#fs .msg"), bad = r.mail && r.mail !== "ok"; m.className = "msg " + (bad ? "err" : "good"); m.textContent = bad ? "Save ayyindi, kaani email vellaledu. " + r.mail : r.mail ? "Save ayyindi. Mee Gmail ki test email vellindi." : "Settings save ayyayi."; m.scrollIntoView({ block: "center" }); });
   form($("#fw"), async (d) => { await api("admin/password", Object.fromEntries(d)); $("#fw").reset(); return "Password maarindi."; });
   form($("#fb"), async (d) => { const { code } = await api("admin/backup", Object.fromEntries(d)); $("#fb").reset(); $("#bc").innerHTML = `<p class="code">${esc(code)}</p><p>Ippude kagitam meeda rasukondi. Malli chupinchamu. Evariki pampakandi.</p>`; $("#bc").scrollIntoView({ block: "center" }); });
   form($("#fm"), async (d) => { const o = Object.fromEntries(d); if (!confirm(`${o.from} kunna seasons anni ${o.to} ki marchala?`)) return; const { moved } = await api("admin/move", o); await start(); alert(`${moved} season maarindi. Customer ippudu ${o.to} tho login avvali.`); });

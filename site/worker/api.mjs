@@ -122,8 +122,10 @@ function mailer(s) {
 }
 async function sendMail(s, to, subject, text, html) {
   const t = mailer(s);
-  try { await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html }); }
-  catch (e) { console.error("mail failed", e.code || e.name); throw new Fail(502, "mail", "Email వెళ్లలేదు. కొంతసేపు ఆగి మళ్లీ ప్రయత్నించండి."); }
+  // Remembers a refused Gmail login so the admin page can warn about it until an email goes out again.
+  const flag = async (bad) => { const c = (await get("settings")) || {}; if (!!c.mailBad !== bad) await db().setJSON("settings", { ...c, mailBad: bad }); };
+  try { await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html }); await flag(false); }
+  catch (e) { console.error("mail failed", e.code || e.name); if (e.code === "SMTP535" || e.code === "SMTP534") { await flag(true); throw new Fail(502, "mail", "Gmail login avvaledu: Gmail address leda App Password tappu. Ade Gmail account lo kotha App Password teesukoni Settings lo pettandi."); } throw new Fail(502, "mail", "Email వెళ్లలేదు. కొంతసేపు ఆగి మళ్లీ ప్రయత్నించండి."); }
 }
 async function rzp(s, path, body) {
   const r = await fetch((env("TEST_RZP_URL") || "https://api.razorpay.com") + "/v1" + path, {
@@ -300,6 +302,13 @@ async function publicPost(path, req, ip) {
     case "upi-status": {
       const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && (await get("order/" + id));
       return json({ state: o ? o.state : "gone" });
+    }
+    case "upi-open": {   // the browser that sent the payment opens once by itself after approval, if that email has nothing else to protect
+      const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && (await get("order/" + id)), s = await settings();
+      if (!o || o.state !== "ok" || Date.now() - o.paidAt > 7 * DAY) throw new Fail(400, "link", "OTP తో login అవ్వండి.");
+      const { blobs } = await db().list({ prefix: `own/${eh(o.email)}/` }), own = await Promise.all(blobs.map((x) => get(x.key)));
+      if (own.length !== 1 || own[0].order !== o.id || (await devices(o.email)).length || !(await db().set("uopen/" + o.id, "1", { onlyIfNew: true })).modified) throw new Fail(400, "link", "OTP తో login అవ్వండి.");
+      return await loginOr(o.email, req);
     }
     case "open": {   // the button in the approval email: logs in once without an OTP
       const t = await unsign(b.token, "l"), m = await me(req);
@@ -499,7 +508,7 @@ async function adminPost(path, req, url) {
     return json({ ok: true });
   }
   if (path === "admin/settings") {
-    const s = await settings();
+    const s = await settings(), was = s.gmail;
     const set = (k, re, msg) => { if (b[k]) { const x = String(b[k]).replace(/\s/g, ""); if (!re.test(x)) throw new Fail(400, "bad", msg); s[k] = x; } };
     set("rzpId", /^rzp_(test|live)_\w+$/, "Razorpay Key ID 'rzp_live_' leda 'rzp_test_' tho modalavvali.");
     set("rzpSecret", /^\w{10,}$/, "Razorpay Key Secret sarigga ledu.");
@@ -514,7 +523,9 @@ async function adminPost(path, req, url) {
     if (b.support !== undefined) s.support = b.support ? goodEmail(b.support) : "";
     for (const k of ["refund", "about", "address"]) if (b[k] !== undefined) s[k] = String(b[k]).trim().slice(0, 3000);
     await db().setJSON("settings", s);
-    return json({ ok: true });
+    let mail = "";
+    if (s.gmail && s.gmailPass && (b.gmailPass || s.gmail !== was || s.mailBad)) try { await sendMail(s, s.gmail, "LOKI EXPLAINS test email", "OTP email pani chestundi."); mail = "ok"; } catch (e) { mail = e.message; }
+    return json({ ok: true, mail });
   }
   if (path === "admin/site") {
     const s = await settings(), name = String(b.name || "").trim().slice(0, 60);
@@ -671,7 +682,7 @@ export default async (req, context) => {
         const sales = (await Promise.all(blobs.map((b) => get(b.key)))).filter(Boolean).sort((a, b) => b.at - a.at);
         return json({
           admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
-          settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
+          settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon, utr, paidAt }) => ({ id, email, title, amount, coupon, utr, at: paidAt })),
           sales: sales.slice(0, 200).map(({ email, title, amount, at, test, manual, coupon, payment }) => ({ email, title, amount, at, test, manual, coupon, payment })),
