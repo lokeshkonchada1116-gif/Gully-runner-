@@ -3,8 +3,8 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
 
 // server.js
 import { DurableObject } from "cloudflare:workers";
-import APP from "./3898ea6bedc048839f478c4b24072a32a4453c5b-app.html";
-import TTS from "./f13d2aac6257b63c0a41ef038677817d12d6cda3-tts.txt";
+import APP from "./24173a56ac5c664fc15e05089ce6f3bc6d8b5ddd-app.html";
+import TTS from "./c6c3ed5d86b79a316c319212edfcfa53ddcdd846-tts.txt";
 var DAY = 864e5;
 var enc = new TextEncoder();
 var hex = /* @__PURE__ */ __name((b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""), "hex");
@@ -30,6 +30,7 @@ var DEF = {
   hdCap: 9e5,
   hdRate: 4,
   gemAll: false,
+  share: 50,
   days: 30,
   plans: { free: { name: "Free", price: 0, credits: 5e3 }, pro: { name: "Pro", price: 199, credits: 1e5 }, extra: { name: "Extra Pro", price: 499, credits: 4e5 } }
 };
@@ -86,10 +87,21 @@ CREATE TABLE IF NOT EXISTS orders(id TEXT PRIMARY KEY,uid TEXT,plan TEXT,amount 
 CREATE UNIQUE INDEX IF NOT EXISTS utr ON orders(utr) WHERE status!='rejected';
 CREATE TABLE IF NOT EXISTS gens(id TEXT PRIMARY KEY,uid TEXT,voice TEXT,chars INT,plan TEXT,lic INT,snip TEXT,at INT);
 CREATE INDEX IF NOT EXISTS gu ON gens(uid,at);
-CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEXT,emb TEXT,gid TEXT,at INT);`);
+CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEXT,emb TEXT,gid TEXT,at INT);
+CREATE TABLE IF NOT EXISTS artists(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEXT,lang TEXT,bio TEXT,upi TEXT,emb TEXT,status TEXT,share INT,at INT);
+CREATE TABLE IF NOT EXISTS clips(id TEXT,kind TEXT,data BLOB,PRIMARY KEY(id,kind));
+CREATE TABLE IF NOT EXISTS royalties(gen TEXT PRIMARY KEY,artist TEXT,uid TEXT,chars INT,amount REAL,at INT);
+CREATE INDEX IF NOT EXISTS ru ON royalties(uid);
+CREATE TABLE IF NOT EXISTS payouts(id TEXT PRIMARY KEY,uid TEXT,amount REAL,at INT);`);
+    if (!this.all("PRAGMA table_info(users)").some((x) => x.name === "rate")) this.q.exec("ALTER TABLE users ADD COLUMN rate REAL DEFAULT 0");
   }
   canGem(u) {
     return !!this.get("gem") && !!u && (u.role === "owner" || this.cfg().gemAll && u.plan !== "free");
+  }
+  // what an artist has earned, been paid and is still owed, in rupees
+  dues(uid) {
+    const e = this.one("SELECT coalesce(sum(amount),0) n,coalesce(sum(chars),0) c FROM royalties WHERE uid=?", uid), p = this.one("SELECT coalesce(sum(amount),0) n FROM payouts WHERE uid=?", uid).n, f = /* @__PURE__ */ __name((x) => Math.floor(x * 100 + 1e-6) / 100, "f");
+    return { chars: e.c, earned: f(e.n), paid: f(p), due: Math.max(0, f(e.n - p)) };
   }
   cap(u) {
     return u.role === "owner" ? 60 : 8;
@@ -181,7 +193,7 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
     const salt = rnd(16), h = await pw(p, salt), id = rnd(8), n = Date.now();
     if (this.one("SELECT 1 FROM users WHERE email=?", email)) throw new Err("This email already has an account. Please log in.");
     if (role === "owner" && this.one("SELECT 1 FROM users WHERE role='owner'")) throw new Err("The owner account already exists.", 403);
-    this.q.exec("INSERT INTO users VALUES(?,?,?,?,?,'free',0,0,?,?)", id, email, salt, h, role, n, n);
+    this.q.exec("INSERT INTO users(id,email,salt,hash,role,plan,until,used,ps,at) VALUES(?,?,?,?,?,'free',0,0,?,?)", id, email, salt, h, role, n, n);
     return { id };
   }
   charge(u, cost) {
@@ -206,13 +218,21 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
   async route(req, p) {
     const u = await this.user(req), c = this.cfg(), ip = req.headers.get("cf-connecting-ip") || "";
     if (req.method === "GET") {
-      if (p === "state") return J({ me: this.me(u), plans: c.plans, days: c.days, whatsapp: c.whatsapp, hd: !!this.get("gkey") || this.canGem(u), gem: this.canGem(u), clones: u ? this.all("SELECT id,name,sex,emb,gid FROM clones WHERE uid=? ORDER BY at DESC", u.id).map((x) => ({ ...x, emb: JSON.parse(x.emb), gid: x.gid ? 1 : 0 })) : [], hdRate: c.hdRate, hdVoices: HD, hdLangs: LANGS, canBuy: !!c.upi, upi: c.upi, payee: c.payee, claimed: !!this.one("SELECT 1 FROM users WHERE role='owner'") });
+      if (p === "state") return J({ me: this.me(u), plans: c.plans, days: c.days, whatsapp: c.whatsapp, hd: !!this.get("gkey") || this.canGem(u), gem: this.canGem(u), clones: u ? this.all("SELECT id,name,sex,emb,gid FROM clones WHERE uid=? ORDER BY at DESC", u.id).map((x) => ({ ...x, emb: JSON.parse(x.emb), gid: x.gid ? 1 : 0 })) : [], share: c.share, artists: this.all("SELECT id,name,sex,lang,bio,emb FROM artists WHERE status='live' ORDER BY at").map(({ emb, ...x }) => u && (u.role === "owner" || u.plan !== "free") ? { ...x, emb: JSON.parse(emb) } : x), hdRate: c.hdRate, hdVoices: HD, hdLangs: LANGS, canBuy: !!c.upi, upi: c.upi, payee: c.payee, claimed: !!this.one("SELECT 1 FROM users WHERE role='owner'") });
       if (p.startsWith("license/")) {
         const g = this.one("SELECT id,voice,chars,plan,lic,at FROM gens WHERE id=?", p.slice(8).toUpperCase());
         if (!g) throw new Err("No audio has this number.", 404);
         return J(g);
       }
+      if (p.startsWith("clip/")) {
+        const [, id, kind] = p.split("/"), a = this.one("SELECT uid,status FROM artists WHERE id=?", id), o = u && a && (u.role === "owner" || u.id === a.uid);
+        if (!a || !(o || kind === "sample" && a.status === "live")) throw new Err("Not found", 404);
+        const d = this.one("SELECT data FROM clips WHERE id=? AND kind=?", id, kind);
+        if (!d) throw new Err("Not found", 404);
+        return new Response(d.data, { headers: { "content-type": "audio/wav", "cache-control": o ? "private, no-store" : "public, max-age=3600", "x-content-type-options": "nosniff" } });
+      }
       if (!u) throw new Err("Please log in first.", 401);
+      if (p === "artist") return J({ voices: this.all("SELECT a.id,a.name,a.status,a.share,a.upi,coalesce(sum(r.chars),0) chars,coalesce(sum(r.amount),0) amount FROM artists a LEFT JOIN royalties r ON r.artist=a.id WHERE a.uid=? GROUP BY a.id ORDER BY a.at DESC", u.id), dues: this.dues(u.id), payouts: this.all("SELECT amount,at FROM payouts WHERE uid=? ORDER BY at DESC LIMIT 30", u.id) });
       if (p === "account") return J({ gens: this.all("SELECT id,voice,chars,lic,snip,at FROM gens WHERE uid=? ORDER BY at DESC LIMIT 50", u.id), orders: this.all("SELECT id,plan,amount,utr,status,at FROM orders WHERE uid=? ORDER BY at DESC LIMIT 20", u.id) });
       if (p === "library") {
         if (!this.canGem(u)) throw new Err("This needs a Google AI Studio key in Admin.");
@@ -232,6 +252,9 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
           hdUsed: this.hdUsed(),
           orders: this.all("SELECT o.*,u.email FROM orders o JOIN users u ON u.id=o.uid ORDER BY (o.status='pending') DESC,o.at DESC LIMIT 100"),
           users: this.all("SELECT id,email,role,plan,until,used,at,(SELECT coalesce(sum(amount),0) FROM orders o WHERE o.uid=users.id AND o.status='approved') paid FROM users ORDER BY at DESC LIMIT 200"),
+          artists: this.all("SELECT a.id,a.uid,a.name,a.sex,a.lang,a.bio,a.upi,a.status,a.share,a.at,u.email FROM artists a JOIN users u ON u.id=a.uid WHERE a.status!='removed' ORDER BY (a.status='pending') DESC,a.at DESC LIMIT 200"),
+          owed: this.all("SELECT DISTINCT uid FROM royalties").map((x) => ({ uid: x.uid, email: this.one("SELECT email FROM users WHERE id=?", x.uid)?.email, upi: this.one("SELECT upi FROM artists WHERE uid=? ORDER BY at DESC", x.uid)?.upi || "", ...this.dues(x.uid) })).sort((a, b2) => b2.due - a.due),
+          royalty: { total: this.one("SELECT coalesce(sum(amount),0) n FROM royalties").n, paid: this.one("SELECT coalesce(sum(amount),0) n FROM payouts").n },
           stats: { users: this.one("SELECT count(*) n FROM users WHERE role!='owner'").n, paid: this.one("SELECT count(*) n FROM users WHERE plan!='free' AND until>?", Date.now()).n },
           earn: (() => {
             const months = this.all("SELECT strftime('%Y-%m',at/1000+19800,'unixepoch') m,sum(amount) n FROM orders WHERE status='approved' GROUP BY m ORDER BY m DESC LIMIT 12"), now = new Date(Date.now() + 198e5).toISOString().slice(0, 7);
@@ -286,8 +309,17 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
         if (!k) throw new Err("Your cloned voice was not found.");
         vn = "Clone: " + k.name;
       }
+      let art;
+      if (b.art) {
+        this.paid(u);
+        art = this.one("SELECT id,uid,name,share FROM artists WHERE id=? AND status='live'", String(b.art));
+        if (!art) throw new Err("This artist voice is no longer available.");
+        vn = "Artist: " + art.name;
+      }
       this.charge(u, text.length);
-      return J({ id: this.log(u, vn, text), me: this.me(this.fresh(u.id)) });
+      const gid = this.log(u, vn, text);
+      if (art && u.role !== "owner" && u.id !== art.uid && u.rate > 0) this.q.exec("INSERT INTO royalties VALUES(?,?,?,?,?,?)", gid, art.id, art.uid, text.length, text.length * u.rate * art.share / 100, Date.now());
+      return J({ id: gid, me: this.me(this.fresh(u.id)) });
     }
     if (p === "hd") {
       const cloud = this.get("gkey"), gem = this.canGem(u);
@@ -369,6 +401,41 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
       }
       return J({ id, hd, hdError });
     }
+    if (p === "artist/apply") {
+      if (b.adult !== true || b.agree !== true) throw new Err("Please accept both statements.");
+      this.limit("a" + u.id, 6, 36e5);
+      const e = b.emb, t = /* @__PURE__ */ __name((x, n) => String(x || "").trim().slice(0, n), "t"), name = t(b.name, 30), upi = t(b.upi, 60);
+      if (!name) throw new Err("Please enter a voice name.");
+      if (!/^[\w.\-]{2,}@[A-Za-z][\w.]+$/.test(upi)) throw new Err("That UPI ID is not valid. Example: name@ybl");
+      if (!Array.isArray(e) || e.length !== 256 || !e.every(Number.isFinite)) throw new Err("The recording did not work. Please record again.");
+      if (this.one("SELECT count(*) n FROM artists WHERE uid=? AND status!='removed'", u.id).n >= 3) throw new Err("You can offer up to 3 voices.");
+      const clips = ["rec", "say", "sample"].map((k) => {
+        let x;
+        try {
+          x = b64(String(b[k] || ""));
+        } catch {
+        }
+        if (!x || x.length < 8e3 || x.length > 19e5 || String.fromCharCode(...x.slice(0, 4)) !== "RIFF") throw new Err("The recording did not work. Please record again.");
+        return [k, x];
+      });
+      const id = rnd(6);
+      this.q.exec("INSERT INTO artists VALUES(?,?,?,?,?,?,?,?,'pending',?,?)", id, u.id, name, b.sex === "f" ? "f" : "m", t(b.lang, 20), t(b.bio, 120), upi, JSON.stringify(e.map((x) => +x.toFixed(5))), c.share, Date.now());
+      for (const [k, x] of clips) this.q.exec("INSERT INTO clips VALUES(?,?,?)", id, k, x.buffer);
+      return J({ id });
+    }
+    if (p === "artist/remove" || p === "artist/upi") {
+      const a = this.one("SELECT id FROM artists WHERE id=? AND uid=? AND status!='removed'", String(b.id), u.id);
+      if (!a) throw new Err("Voice not found");
+      if (p === "artist/upi") {
+        const upi = String(b.upi || "").trim();
+        if (!/^[\w.\-]{2,}@[A-Za-z][\w.]+$/.test(upi)) throw new Err("That UPI ID is not valid. Example: name@ybl");
+        this.q.exec("UPDATE artists SET upi=? WHERE uid=?", upi, u.id);
+      } else {
+        this.q.exec("UPDATE artists SET status='removed',emb='[]' WHERE id=?", a.id);
+        this.q.exec("DELETE FROM clips WHERE id=? AND kind!='say'", a.id);
+      }
+      return J({ ok: 1 });
+    }
     if (p === "design" || p === "library/add") {
       if (!this.canGem(u)) throw new Err("This needs a Google AI Studio key in Admin.");
       if (this.one("SELECT count(*) n FROM clones WHERE uid=?", u.id).n >= this.cap(u)) throw new Err("Your voice list is full. Delete one first.");
@@ -416,8 +483,20 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
     if (p === "admin/order") {
       const o = this.one("SELECT * FROM orders WHERE id=? AND status='pending'", String(b.id));
       if (!o) throw new Err("This payment is already done.");
-      if (b.ok) this.grant(o.uid, o.plan, c.days);
+      if (b.ok) this.grant(o.uid, o.plan, c.days, o.amount / Math.max(1, c.plans[o.plan].credits));
       this.q.exec("UPDATE orders SET status=? WHERE id=?", b.ok ? "approved" : "rejected", o.id);
+      return J({ ok: 1 });
+    }
+    if (p === "admin/artist") {
+      const a = this.one("SELECT id FROM artists WHERE id=? AND status!='removed'", String(b.id));
+      if (!a || !["live", "rejected", "paused"].includes(b.status)) throw new Err("Voice not found");
+      this.q.exec("UPDATE artists SET status=? WHERE id=?", b.status, a.id);
+      return J({ ok: 1 });
+    }
+    if (p === "admin/payout") {
+      const d = this.dues(String(b.uid)), n = Math.round(+b.amount * 100) / 100;
+      if (!(n > 0) || n > d.due) throw new Err("The amount has changed. Open Admin again.");
+      this.q.exec("INSERT INTO payouts VALUES(?,?,?,?)", rnd(6), String(b.uid), n, Date.now());
       return J({ ok: 1 });
     }
     if (p === "admin/plan") {
@@ -442,7 +521,7 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
       if (upi && !/^[\w.\-]{2,}@[A-Za-z][\w.]+$/.test(upi)) throw new Err("That UPI ID is not valid. Example: name@ybl");
       const plans = {};
       for (const k in DEF.plans) plans[k] = { name: String(x.plans?.[k]?.name || DEF.plans[k].name).slice(0, 30), price: k === "free" ? 0 : n(x.plans[k].price, 1, 1e5), credits: n(x.plans[k].credits, 0, 1e8) };
-      this.set("cfg", { upi, payee: String(x.payee || "Loki Voice").slice(0, 50), whatsapp: String(x.whatsapp || "").replace(/\D/g, "").slice(0, 15), hdCap: n(x.hdCap, 0, 1e9), hdRate: n(x.hdRate, 1, 100), gemAll: !!x.gemAll, days: n(x.days, 1, 3650), plans });
+      this.set("cfg", { upi, payee: String(x.payee || "Loki Voice").slice(0, 50), whatsapp: String(x.whatsapp || "").replace(/\D/g, "").slice(0, 15), hdCap: n(x.hdCap, 0, 1e9), hdRate: n(x.hdRate, 1, 100), gemAll: !!x.gemAll, share: n(x.share ?? c.share, 0, 90), days: n(x.days, 1, 3650), plans });
       if (b.gkey) this.set("gkey", String(b.gkey).trim());
       if (b.gem) this.set("gem", String(b.gem).trim());
       if (b.gemOff) this.q.exec("DELETE FROM kv WHERE k='gem'");
@@ -467,9 +546,9 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
     this.q.exec("UPDATE users SET salt=?,hash=? WHERE id=?", s, h, id);
     this.q.exec("DELETE FROM sess WHERE uid=?", id);
   }
-  grant(id, plan, days) {
+  grant(id, plan, days, rate = 0) {
     const u = this.fresh(id), n = Date.now(), from = u.plan === plan && u.until > n ? u.until : n;
-    this.q.exec("UPDATE users SET plan=?,until=?,used=0,ps=? WHERE id=?", plan, from + days * DAY, n, id);
+    this.q.exec("UPDATE users SET plan=?,until=?,used=0,ps=?,rate=? WHERE id=?", plan, from + days * DAY, n, rate, id);
   }
 };
 function split(t, max) {
@@ -493,7 +572,7 @@ var server_default = {
       if (req.method === "POST") {
         const o2 = req.headers.get("origin");
         if (o2 && o2 !== url.origin) return J({ error: "Bad request" }, 403);
-        if (+req.headers.get("content-length") > (p === "/api/clone" ? 6e6 : 6e4)) return J({ error: "That is too large" }, 413);
+        if (+req.headers.get("content-length") > (p === "/api/clone" || p === "/api/artist/apply" ? 6e6 : 6e4)) return J({ error: "That is too large" }, 413);
       }
       return env.VOICE.get(env.VOICE.idFromName("main")).fetch(req);
     }

@@ -69,6 +69,7 @@ async function convert(x, tgt, src) {
 const cosine = (a, b) => { let d = 0, x = 0, y = 0; for (let i = 0; i < 256; i++) { d += a[i] * b[i]; x += a[i] ** 2; y += b[i] ** 2 } return d / Math.sqrt(x * y) };
 function split(t, max = 220) { const o = []; for (const s of t.match(/[^.!?।\n]+[.!?।]*/g) || []) { let c = ""; for (const w of s.trim().split(/\s+/)) { if ((c + " " + w).length > max && c) { o.push(c); c = "" } c = c ? c + " " + w : w } if (/[\p{L}\p{N}]/u.test(c)) o.push(c) } return o }
 function wav(f, sr) { const b = new DataView(new ArrayBuffer(44 + f.length * 2)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, "RIFF"); b.setUint32(4, 36 + f.length * 2, true); w(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, "data"); b.setUint32(40, f.length * 2, true); for (let i = 0; i < f.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i])) * 32767, true); return new Blob([b.buffer], { type: "audio/wav" }) }
+const soft = (x, sr) => { x = Float32Array.from(x); const n = Math.min(sr * .012 | 0, x.length >> 1); for (let i = 0; i < n; i++) { x[i] *= i / n; x[x.length - 1 - i] *= i / n } return x };
 function join(out) { const a = new Float32Array(out.reduce((s, x) => s + x.length, 0)); let o = 0, pk = 0; for (const x of out) { a.set(x, o); o += x.length } for (const v of a) pk = Math.max(pk, Math.abs(v)); if (pk) for (let i = 0; i < a.length; i++) a[i] *= .92 / pk; return a }
 onmessage = async ({ data: d }) => {
   try {
@@ -79,7 +80,7 @@ onmessage = async ({ data: d }) => {
       postMessage({ part: .5 }); const [y, src] = await convert(A, tgt), got = await embed(spec(y)); return postMessage({ wav: wav(join([y]), 22050), before: cosine(src, tgt), after: cosine(got, tgt) });
     }
     const ps = split(d.text), out = [], cues = []; let sr, src, at = 0; if (!ps.length) throw Error("empty");
-    for (let i = 0; i < ps.length; i++) { let [x, r] = await speak(d.v, ps[i], d.speed); if (d.clone && x.length > 4000) { [x, src] = await convert(resample(x, r, 22050), d.clone, src); r = 22050 } else if (d.clone) { x = resample(x, r, 22050); r = 22050 } sr = r; cues.push([at, at + x.length / sr, ps[i]]); at += x.length / sr + .28; out.push(x, new Float32Array(sr * .28 | 0)); postMessage({ part: (i + 1) / ps.length }) }
+    for (let i = 0; i < ps.length; i++) { let [x, r] = await speak(d.v, ps[i], d.speed); if (d.clone && x.length > 4000) { [x, src] = await convert(resample(x, r, 22050), d.clone, src); r = 22050 } else if (d.clone) { x = resample(x, r, 22050); r = 22050 } sr = r; cues.push([at, at + x.length / sr, ps[i]]); at += x.length / sr + .28; out.push(soft(x, sr), new Float32Array(sr * .28 | 0)); postMessage({ part: (i + 1) / ps.length }) }
     postMessage({ wav: wav(join(out), sr), cues });
   } catch (e) { postMessage({ error: String(e && e.message || e) }) }
 };
