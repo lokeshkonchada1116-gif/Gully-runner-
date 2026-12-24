@@ -49,12 +49,14 @@ const cover = (v) => (v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc
 document.addEventListener("error", (e) => { const i = e.target; if (i.dataset?.alt) { i.src = i.dataset.alt; delete i.dataset.alt; } }, true);
 // How far this phone has played a lesson, 0 to 1; 0 when barely begun or finished.
 const seenTo = (v) => { try { const t = +localStorage["at-" + v.id]; return t > 15 && t < v.duration - 15 ? t / v.duration : 0; } catch { return 0; } };
+const doneV = (v) => { try { return !!localStorage["done-" + v.id]; } catch { return false; } };
 const shown = new Set();
 function draw() {
   $("#acct").textContent = C.me ? T.account : T.login;
   $("#testbar").hidden = !C.test;
   const w = C.site; $("#name").textContent = w.name; if ($("#logo").getAttribute("src") !== w.logo) $("#logo").src = w.logo;
   $("#links").innerHTML = $("#flinks").innerHTML = w.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join("");
+  if (T.share) $("#links").insertAdjacentHTML("beforeend", `<button class="lnk" data-share>${T.share}</button>`);
   window.THEME(w.colors);
   const b = w.banner, bt = (L === "en" && b.en) || b.te || b.en;
   const own = b.url && b.url.replace(/\/$/, "") === location.origin;   // the site's own address: open the season on sale instead of reloading
@@ -84,9 +86,9 @@ function draw() {
   $("#sep").hidden = !C.seasons.length;
   if (first && !shown.size) shown.add(first.id);
   $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + till(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? "" : buyBtn(s)}</div>
-    <details ${s.owned || shown.has(s.id) ? "open" : ""} data-id="${s.id}"><summary>${T.count(s.lessons.length)}</summary><ol class="less">${s.lessons.map((v, i) => {
+    <details ${s.owned || shown.has(s.id) ? "open" : ""} data-id="${s.id}"><summary>${T.count(s.lessons.length)}${((n) => (n ? `<span class="ok"> ${esc(T.seenN(n))}</span>` : ""))(s.lessons.filter((v) => (s.owned || v.free) && doneV(v)).length)}</summary><ol class="less">${s.lessons.map((v, i) => {
       const can = s.owned || v.free, at = can ? seenTo(v) : 0;
-      const t = `<span class="tn">${cover(v) || `<b>${i + 1}</b>`}${v.duration ? `<i>${time(v.duration)}</i>` : ""}${at ? `<u style="width:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em></span>`;
+      const t = `<span class="tn">${cover(v) || `<b>${i + 1}</b>`}${v.duration ? `<i>${time(v.duration)}</i>` : ""}${at ? `<u style="width:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em>${can && !at && doneV(v) ? `<span class="ok">✓ ${T.seen}</span>` : ""}</span>`;
       return `<li><button data-${can ? "v" : "buy"}="${can ? v.id : s.id}">${t}</button></li>`;
     }).join("")}</ol></details></article>`).join("") || `<p class="big">${T.none}</p>`;
   $$("#se details").forEach((d) => (d.ontoggle = () => shown[d.open ? "add" : "delete"](d.dataset.id)));
@@ -105,6 +107,10 @@ document.addEventListener("click", (e) => {
   if (b) season(b.dataset.buy).owned ? goTo(b.dataset.buy) : offer(b.dataset.buy);
   if (s) { tour = 9; stage(+s.dataset.s); }
   if (d) { const r = $(".reel"); r.scrollBy({ left: d.dataset.dir * r.clientWidth * 0.8, behavior: "smooth" }); }
+  if (e.target.closest("[data-share]")) {
+    const text = T.shareT, url = location.origin + "/";
+    if (navigator.share) navigator.share({ title: C.site.name, text, url }).catch(() => {}); else open("https://wa.me/?text=" + encodeURIComponent(text + "\n" + url), "_blank", "noopener");
+  }
   if (e.target.closest(".x")) e.target.closest("dialog").close();
   if (e.target === sheet) sheet.close();
 });
@@ -125,9 +131,12 @@ function onForm(fn) {
     e.preventDefault(); if (b.disabled) return;
     const t = b.textContent; b.disabled = true; b.textContent = T.busy; er.textContent = "";
     try { await fn(Object.fromEntries(new FormData(f)), er); } catch (x) { er.textContent = x.message; }
-    if (b.isConnected) { b.disabled = false; b.textContent = t; }
+    if (b.isConnected) { b.disabled = false; b.textContent = b.dataset.t || t; }
   };
 }
+// Common slips in the part after the @.
+const SLIPS = { "gmail.com": "gmial.com gmai.com gmal.com gmil.com gamil.com gnail.com gmaill.com gmeil.com gimail.com gmail.co gmail.con gmail.cm gmail.om gmail.comm gmail.cim gmail.vom gmail.in gmaol.com", "yahoo.com": "yaho.com yahooo.com yahoo.con yahoo.co" };
+const better = (m) => { const [u, d] = m.split("@"), to = Object.keys(SLIPS).find((k) => SLIPS[k].split(" ").includes(d)); return to ? `${u}@${to}` : ""; };
 const ERR = `<p class="err" role="alert"></p>`;
 const mailBox = (v = "") => `<label>${T.email}<small>${T.emailHint}</small><input name="email" type="email" autocomplete="email" inputmode="email" required value="${esc(v)}"></label>`;
 function offer(id) {
@@ -136,7 +145,19 @@ function offer(id) {
   show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
   if ($("#had")) $("#had").onclick = () => login();
   if (!C.ready) return;
-  onForm((d) => buy(id, d.email, code));
+  // A wrong address gets neither the link nor the OTP, so it is read back once before paying.
+  let sure = null; const em = $("[name=email]", sheet), go = $("#pay");
+  if (em) em.oninput = () => { sure = null; $("#cf")?.remove(); if (go.dataset.t) { delete go.dataset.t; go.textContent = go.dataset.p; } };
+  onForm((d) => {
+    const mail = (d.email || "").trim().toLowerCase();
+    if (!em || sure === mail) return buy(id, d.email, code);
+    sure = mail; $("#cf")?.remove();
+    const fix = better(mail);
+    em.closest("label").insertAdjacentHTML("afterend", `<div id="cf" class="cf" role="status"><p>${T.emAsk}</p><b>${esc(mail)}</b>${fix ? `<button class="lnk" type="button" id="fx">${esc(T.emFix(fix))}</button>` : ""}<button class="lnk" type="button" id="ce">${T.emEdit}</button></div>`);
+    go.dataset.p = T.pay($("#ofp .now").textContent); go.dataset.t = T.emYes;
+    $("#ce").onclick = () => { em.oninput(); em.focus(); };
+    if (fix) $("#fx").onclick = () => { em.value = fix; em.oninput(); };
+  });
   if ($("#cp")) $("#cp").onclick = () => {
     $("#cp").outerHTML = `<div class="cp"><label>${T.cpBox}<input id="cpi" autocomplete="off" autocapitalize="characters" maxlength="20"></label><button class="go" type="button" id="cpg">${T.cpGo}</button></div><p class="good" id="cpm" role="status"></p>`;
     const run = async () => {
@@ -197,7 +218,9 @@ async function upiPay(o) {
         if (x?.state === "ok" && n === seen && box.isConnected) return upiOk(w);
         setTimeout(look, 6000);
       };
-      setTimeout(look, 4000); throw new Error(T.err_nopay);
+      setTimeout(look, 4000);
+      if (!$("#ask", sheet) && (C.site?.wa || C.support)) $("form", sheet).insertAdjacentHTML("afterend", `<a class="lnk" id="ask" href="${C.site.wa ? `https://wa.me/${esc(C.site.wa)}` : `mailto:${esc(C.support)}?subject=${encodeURIComponent("UTR " + d.utr)}`}" target="_blank" rel="noopener">${T.payHelp}</a>`);
+      throw new Error(T.err_nopay);
     }
     waiting(w); r.state === "ok" ? upiOk(w) : upiWait(w);
   });
@@ -295,7 +318,7 @@ $("#acct").onclick = () => (C.me ? account() : login());
 function watch(v) {
   if (sheet.open) sheet.close();
   play.innerHTML = `<div class="stage"><button class="x" aria-label="${T.close}">&times;</button>${v.yt || v.ig ? `<iframe src="${v.ig ? `https://www.instagram.com/reel/${esc(v.ig)}/embed/` : `https://www.youtube-nocookie.com/embed/${esc(v.yt)}?autoplay=1&rel=0&playsinline=1`}" title="${esc(v.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>` : `<video controls autoplay playsinline controlslist="nodownload" disablepictureinpicture src="/api/stream/${v.id}" ${v.thumb ? `poster="${esc(v.thumb)}"` : ""}></video><span class="mark">${esc(C.me?.email)}</span><p class="err" role="alert"></p>`}</div>`;
-  play.showModal();
+  if (!play.open) play.showModal();
   const el = $("video", play), m = $(".mark", play), key = "at-" + v.id;
   if (!el) return;
   el.oncontextmenu = (e) => e.preventDefault();
@@ -303,6 +326,16 @@ function watch(v) {
   let last = -1;
   const spot = () => { const k = Math.floor(el.currentTime / 20) % 4; if (k !== last) { last = k; m.style.cssText = ["left:16px;top:22px", "right:16px;top:70px", "left:16px;bottom:110px", "right:16px;bottom:130px"][k]; try { localStorage[key] = el.currentTime; } catch {} } };
   spot(); el.ontimeupdate = spot;
+  const list = C.seasons.find((x) => x.lessons.some((y) => y.id === v.id)), nx = list?.lessons[list.lessons.findIndex((y) => y.id === v.id) + 1];
+  el.addEventListener("ended", () => {
+    if (!list) return;
+    try { localStorage["done-" + v.id] = "1"; } catch {}
+    if (!nx || $(".nx", play)) return;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    $(".stage", play).insertAdjacentHTML("beforeend", `<div class="nx"><p>${T.nextV}</p><b>${esc(nx.title)}</b><button class="go">${list.owned || nx.free ? T.watch : T.buy(rs(list.price))}</button></div>`);
+    $(".nx button", play).onclick = () => { if (list.owned || nx.free) return watch(nx); play.close(); offer(list.id); };
+  });
+  el.addEventListener("play", () => $(".nx", play)?.remove());
   el.onerror = () => { $(".err", play).textContent = T.fail; };
 }
 play.addEventListener("close", () => { if (play.open) return; const v = $("video", play); if (v) { v.pause(); v.removeAttribute("src"); v.load(); draw(); } play.innerHTML = ""; });
