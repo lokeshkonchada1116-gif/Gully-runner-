@@ -79,7 +79,7 @@ function nextUp(s) {
 }
 function mine(s) {
   const v = nextUp(s), n = s.lessons.filter(doneV).length;
-  return `<p class="for">${esc(s.title)}</p><div class="bar2" style="--at:${s.lessons.length ? (n / s.lessons.length) * 100 : 0}%"></div><p>${v ? esc(T.prog(`${n}/${s.lessons.length}`)) : T.allDone}</p>${v ? `<button class="upn" data-v="${v.id}"><span class="tn">${art(v)}</span><span><small>${T.contH}</small><b>${esc(v.title)}</b></span></button>` : buyBtn(s)}${valid(s)}`;
+  return `<p class="for">${esc(s.title)}</p><div class="bar2" style="--at:${s.lessons.length ? (n / s.lessons.length) * 100 : 0}%"></div><p>${v ? esc(T.prog(`${n}/${s.lessons.length}`)) : T.allDone}</p>${v ? `<button class="upn" data-v="${v.id}"><span class="tn">${art(v)}</span><span><small>${T.contH}</small><b>${esc(v.title)}</b></span></button>` : buyBtn(s)}${valid(s)}<button class="lnk" data-db="mine">${T.dbMine}${C.answers ? `<em class="dot">${esc(T.dbNew(C.answers))}</em>` : ""}</button>`;
 }
 function draw() {
   $("#acct").textContent = C.me ? T.account : T.login;
@@ -123,6 +123,8 @@ function draw() {
     }).join("")}</ol></details></article>`).join("") || `<p class="big">${T.none}</p>`;
   const rv = C.reviews || [];
   $("#revs").innerHTML = rv.length ? `<h3>${T.rvH}</h3><div class="rv">${rv.map((r) => `<figure>${star(r.stars)}<blockquote class="pre">${esc(r.text)}</blockquote><figcaption>${esc(r.name)}<small>${esc(season(r.season)?.title || "")}</small></figcaption></figure>`).join("")}</div>` : "";
+  const qa = C.qa || [];
+  $("#qa").innerHTML = T.dbH && (qa.length || C.seasons.some((s) => s.owned)) ? `<h3>${T.dbH}</h3><p>${T.dbP}</p><div class="chats">${qa.slice(0, 3).map(chat).join("")}</div><div class="out">${qa.length > 3 ? `<button class="lnk" data-db="all">${T.dbAll}</button>` : ""}<button class="lnk" data-db="mine">${T.dbMine}${C.answers ? `<em class="dot">${esc(T.dbNew(C.answers))}</em>` : ""}</button><button class="lnk" data-db="new">${T.doubt}</button></div>` : "";
   $$("#se details").forEach((d) => (d.ontoggle = () => shown[d.open ? "add" : "delete"](d.dataset.id)));
 }
 // Walks through the steps once, the first time they come into view; a tap takes over.
@@ -137,6 +139,7 @@ document.addEventListener("click", (e) => {
   const v = e.target.closest("[data-v]"), b = e.target.closest("[data-buy]"), s = e.target.closest("[data-s]"), d = e.target.closest("[data-dir]");
   if (v) watch([...C.examples, ...C.seasons.flatMap((x) => x.lessons)].find((x) => x.id === v.dataset.v));
   if (b) season(b.dataset.buy).owned ? goTo(b.dataset.buy) : offer(b.dataset.buy);
+  const db = e.target.closest("[data-db]"); if (db) db.dataset.db === "all" ? allDoubts() : db.dataset.db === "new" ? askNew(C.seasons.find((x) => x.owned)) : doubts();
   const rv = e.target.closest("[data-rv]"); if (rv) review(rv.dataset.rv);
   if (s) { tour = 9; stage(+s.dataset.s); }
   if (d) { const r = $(".reel"); r.scrollBy({ left: d.dataset.dir * r.clientWidth * 0.8, behavior: "smooth" }); }
@@ -156,7 +159,7 @@ function show(html) {
   sheet.scrollTop = 0;
 }
 const PAGES = ["about", "terms", "privacy", "refund", "contact"];
-sheet.addEventListener("close", () => { if (sheet.open) return; const w = waiting(); if (w && !w.sent) waiting(null); sheet.innerHTML = ""; if (PAGES.includes(location.hash.slice(1))) history.replaceState(null, "", location.pathname); });
+sheet.addEventListener("close", () => { if (sheet.open) return; wantDb = false; const w = waiting(); if (w && !w.sent) waiting(null); sheet.innerHTML = ""; if (PAGES.includes(location.hash.slice(1))) history.replaceState(null, "", location.pathname); });
 // Runs a form's action once at a time, shows its error in place.
 function onForm(fn) {
   const f = $("form", sheet), b = $(".go", f), er = $(".err", f);
@@ -201,6 +204,33 @@ function offer(id) {
     };
     $("#cpg").onclick = run; $("#cpi").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } }; $("#cpi").focus();
   };
+}
+/* ---------- doubts: a chat with the owner, kept in the buyer's folder; answered ones show to everyone ---------- */
+const about = (o) => { const s = season(o.season), v = s?.lessons.find((x) => x.id === o.video); return [s?.title, v && v.title, v && o.t > 5 && time(o.t)].filter(Boolean).join(", "); };
+const chat = (o) => `<div class="chat"><small>${esc(about(o))}</small>${o.msgs.map((m) => `<div class="say2 ${m.by === "o" ? "ad" : ""}"><b>${esc(m.by === "o" ? T.dbAdmin : o.name)}</b><p class="pre">${esc(m.text)}</p></div>`).join("")}</div>`;
+const allDoubts = () => show(`<h2 id="sheetT">${T.dbH}</h2><p>${T.dbP}</p><div class="chats">${(C.qa || []).map(chat).join("")}</div>`);
+const myName = (n) => { try { if (n) localStorage.myname = n; return localStorage.myname || ""; } catch { return ""; } };
+let wantDb = false;
+function askNew(s, v, t = 0) {
+  if (!C.me || !s?.owned) { wantDb = true; return login("", T.dbWho); }
+  const own = C.seasons.filter((x) => x.owned);
+  show(`<h2 id="sheetT">${T.doubt}</h2>${v ? `<p>${esc(about({ season: s.id, video: v.id, t }))}</p>` : ""}<form>${!v && own.length > 1 ? `<label>Season<select name="season">${own.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join("")}</select></label>` : ""}<label>${T.dbName}<input name="name" maxlength="40" autocomplete="name" required value="${esc(myName())}"></label><label>${T.dbText}<textarea name="text" rows="4" minlength="2" maxlength="1000" required></textarea></label><p class="hint">${T.dbNote}</p>${ERR}<button class="go">${T.dbSend}</button></form><button class="lnk" data-db="mine">${T.dbMine}</button>`);
+  onForm(async (d) => { myName(d.name); const r = await api("doubt", { season: s.id, ...d, video: v?.id, t }); await doubts(r.id); });
+}
+async function doubts(id) {
+  if (!C.me) { wantDb = true; return login("", T.dbWho); }
+  if (!id) show(`<h2 id="sheetT">${T.dbMine}</h2><p>${T.busy}</p>`);
+  let r; try { r = (await api("doubts", { read: true })).doubts; } catch (e) { return show(`<h2 id="sheetT">${T.dbMine}</h2><p class="err">${esc(e.message)}</p><button class="lnk" data-db="mine">${T.again}</button>`); }
+  if (C.answers) { C.answers = 0; draw(); }
+  const one = id && r.find((o) => o.id === id);
+  if (one) {
+    show(`<h2 id="sheetT">${T.doubt}</h2>${chat(one)}${one.open ? `<p class="hint">${T.dbWait}</p>` : ""}${season(one.season)?.owned ? `<form><label>${T.dbMore}<textarea name="text" rows="2" minlength="2" maxlength="1000" required></textarea></label>${ERR}<button class="go">${T.dbSend}</button></form>` : ""}<button class="lnk" data-db="mine">${T.dbMine}</button>`);
+    if ($("form", sheet)) onForm(async (d) => { await api("doubt", { id, text: d.text }); await doubts(id); });
+    $(".chat", sheet).lastElementChild.scrollIntoView({ block: "center" }); return;
+  }
+  const own = C.seasons.find((s) => s.owned);
+  show(`<h2 id="sheetT">${T.dbMine}</h2>${r.length ? r.map((o) => `<button class="thr" data-th="${o.id}"><small>${esc(about(o))}</small><b>${esc(o.msgs.findLast((m) => m.by === "c").text)}</b><span class="${o.open ? "hint" : "good"}">${o.open ? T.dbWait : `${T.dbAdmin}: ${esc(o.msgs.at(-1).text)}`}</span></button>`).join("") : `<p>${T.dbNone}</p>`}${own ? `<button class="go" data-db="new">${T.doubt}</button>` : ""}`);
+  $$("[data-th]", sheet).forEach((b) => (b.onclick = () => doubts(b.dataset.th)));
 }
 function review(id) {
   const r = C.mine?.[id] || {};
@@ -331,7 +361,7 @@ async function paid(id, email, proof) {
 /* ---------- login: OTP only, two devices ---------- */
 let want = null;
 async function done() {
-  await load(); sheet.close();
+  const db = wantDb; await load(); sheet.close(); if (db) { wantDb = false; want = null; return doubts(); }
   const id = season(want)?.owned ? want : C.seasons.find((s) => s.owned)?.id; want = null;
   if (id) goTo(id); else account();
 }
@@ -362,7 +392,7 @@ function full(r) {
 }
 function account() {
   const own = C.seasons.filter((s) => s.owned);
-  show(`<h2 id="sheetT">${T.account}</h2><p><b>${esc(C.me?.email)}</b><br>${T.acP}</p>${own.length ? `<p>${T.acHave}</p>${own.map((s) => `<button class="go" data-own="${s.id}">${esc(s.title)}</button>${s.until ? `<p class="hint">${esc(T.until(dayOf(s.until)))}</p>` : ""}`).join("")}` : `<p>${T.acNone}</p>`}<button class="lnk" id="out">${T.out}</button>`);
+  show(`<h2 id="sheetT">${T.account}</h2><p><b>${esc(C.me?.email)}</b><br>${T.acP}</p>${own.length ? `<p>${T.acHave}</p>${own.map((s) => `<button class="go" data-own="${s.id}">${esc(s.title)}</button>${s.until ? `<p class="hint">${esc(T.until(dayOf(s.until)))}</p>` : ""}`).join("")}` : `<p>${T.acNone}</p>`}<button class="lnk" data-db="mine">${T.dbMine}${C.answers ? `<em class="dot">${esc(T.dbNew(C.answers))}</em>` : ""}</button><button class="lnk" id="out">${T.out}</button>`);
   $$("[data-own]", sheet).forEach((b) => (b.onclick = () => { sheet.close(); goTo(b.dataset.own); }));
   $("#out").onclick = async () => { try { await api("logout", {}); } catch {} await load(); sheet.close(); };
 }
@@ -372,8 +402,8 @@ $("#acct").onclick = () => (C.me ? account() : login());
 function watch(v) {
   if (sheet.open) sheet.close();
   const list = C.seasons.find((x) => x.lessons.some((y) => y.id === v.id)), nx = list?.lessons[list.lessons.findIndex((y) => y.id === v.id) + 1];
-  const src = "/api/stream/" + v.id, ask = list?.owned && T.doubt && (C.site?.wa || C.support);
-  play.innerHTML = `<div class="stage"><button class="x" aria-label="${T.close}">&times;</button>${v.yt || v.ig ? `<iframe src="${v.ig ? `https://www.instagram.com/reel/${esc(v.ig)}/embed/` : `https://www.youtube-nocookie.com/embed/${esc(v.yt)}?autoplay=1&rel=0&playsinline=1`}" title="${esc(v.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>` : `<video controls autoplay playsinline controlslist="nodownload" disablepictureinpicture src="${src}" ${v.thumb ? `poster="${esc(v.thumb)}"` : ""}></video><span class="mark">${esc(C.me?.email)}</span><div class="tools"><button data-j="-10" aria-label="${T.back10}">-10</button><button data-j="10" aria-label="${T.fwd10}">+10</button><button id="rate"></button>${ask ? `<a id="ask2" target="_blank" rel="noopener" href="#">${T.doubt}</a>` : ""}</div><p class="note" role="status" hidden></p><p class="err" role="alert"></p>`}</div>`;
+  const src = "/api/stream/" + v.id, ask = list?.owned && T.doubt;
+  play.innerHTML = `<div class="stage"><button class="x" aria-label="${T.close}">&times;</button>${v.yt || v.ig ? `<iframe src="${v.ig ? `https://www.instagram.com/reel/${esc(v.ig)}/embed/` : `https://www.youtube-nocookie.com/embed/${esc(v.yt)}?autoplay=1&rel=0&playsinline=1`}" title="${esc(v.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>` : `<video controls autoplay playsinline controlslist="nodownload" disablepictureinpicture src="${src}" ${v.thumb ? `poster="${esc(v.thumb)}"` : ""}></video><span class="mark">${esc(C.me?.email)}</span><div class="tools"><button data-j="-10" aria-label="${T.back10}">-10</button><button data-j="10" aria-label="${T.fwd10}">+10</button><button id="rate"></button>${ask ? `<button id="ask2">${T.doubt}</button>` : ""}</div><p class="note" role="status" hidden></p><p class="err" role="alert"></p>`}</div>`;
   if (!play.open) play.showModal();
   const el = $("video", play), m = $(".mark", play), key = "at-" + v.id, note = $(".note", play), box = $(".stage", play);
   if (!el) return;
@@ -386,7 +416,7 @@ function watch(v) {
   const pace = () => { el.playbackRate = el.defaultPlaybackRate = rate; rb.textContent = rate + "x"; rb.setAttribute("aria-label", `${T.speed} ${rate}x`); }; pace();
   rb.onclick = () => { rate = RATES[(RATES.indexOf(rate) + 1) % RATES.length]; pace(); try { localStorage.rate = rate; } catch {} };
   $$("[data-j]", play).forEach((b) => (b.onclick = () => { el.currentTime = Math.max(0, Math.min((el.duration || 1e9) - 1, el.currentTime + +b.dataset.j)); }));
-  if (ask) $("#ask2").onclick = (e) => { el.pause(); const t = T.doubtT(`${list.title}, ${v.title}, ${time(el.currentTime)}`) + "\n"; e.currentTarget.href = C.site.wa ? `https://wa.me/${C.site.wa}?text=${encodeURIComponent(t)}` : `mailto:${C.support}?subject=${encodeURIComponent(T.doubt)}&body=${encodeURIComponent(t)}`; };
+  if (ask) $("#ask2").onclick = () => { el.pause(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); askNew(list, v, el.currentTime); };
   // at = the place to be in the video, kept through every reconnection.
   let at = 0, saved = 0, last = -1; try { at = +localStorage[key] || 0; if (at <= 5) at = 0; } catch {}
   el.addEventListener("loadedmetadata", () => { if (at && at < el.duration - 10) el.currentTime = at; });
@@ -435,8 +465,9 @@ function page() {
   const rules = k === "terms" ? C.seasons.filter((s) => s.months).map((s) => `\n\n${s.title}: ${T.valid(s.months)}`).join("") : "";
   show(`<h2 id="sheetT">${T["p" + k[0].toUpperCase() + k.slice(1)]}</h2><p class="pre">${esc(text + rules)}</p>${k === "contact" && C.support ? `<a class="go" href="mailto:${esc(C.support)}">${esc(C.support)}</a>` : ""}`);
 }
-addEventListener("hashchange", () => { opened(); page(); });
-words(); if (C.site) try { draw(); } catch { C = { examples: [], seasons: [], me: null }; } load().then(async () => { showSteps.observe($(".view")); if (await opened()) return; page(); const w = waiting(); if (!w || sheet.open) return;
+const folder = () => { if (location.hash !== "#doubts") return false; history.replaceState(null, "", location.pathname); doubts(); return true; };
+addEventListener("hashchange", () => { opened(); page(); folder(); });
+words(); if (C.site) try { draw(); } catch { C = { examples: [], seasons: [], me: null }; } load().then(async () => { showSteps.observe($(".view")); if (await opened() || folder()) return; page(); const w = waiting(); if (!w || sheet.open) return;
   if (w.sent) return upiCheck(w);
   if (Date.now() - w.at > 6 * 3600e3 || C.me && C.seasons.find((s) => s.id === w.season)?.owned) return waiting(null);
   let r; try { r = await api("upi-status", { order: w.order }); } catch {}

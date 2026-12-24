@@ -203,3 +203,13 @@ summary::-webkit-details-marker{display:none}
 @media(prefers-reduced-motion:reduce){#sheet,.go,.less button,.reel button,.upn,.tools,summary::after{transition:none!important}.sk{animation:none}}
 #play .stage{grid-template:100%/100%}
 .season .cover+h3{margin-top:8px}
+
+/* doubts: a chat */
+#qa h3{font:400 28px/1.3 var(--show);margin:34px 0 4px}
+.chats{display:grid;gap:14px;margin:12px 0 4px}@media(min-width:800px){#qa .chats{grid-template-columns:repeat(3,1fr);align-items:start}}
+.chat{display:grid;gap:8px;background:color-mix(in srgb,var(--blue) 12%,var(--paper));border-radius:16px;padding:12px}.chat>small{color:var(--soft);font-size:15px}
+.say2{background:#fff;border-radius:4px 14px 14px;padding:9px 13px 7px;justify-self:start;max-width:88%;overflow-wrap:anywhere}.say2 b{font-size:15px;color:var(--soft)}
+.say2.ad{background:var(--blue);color:#fff;border-radius:14px 4px 14px 14px;justify-self:end}.say2.ad b{color:inherit}
+.thr{display:grid;gap:2px;text-align:left;border-top:1px solid var(--rule);padding:12px 0 10px;overflow-wrap:anywhere}.thr small{color:var(--soft);font-size:15px}.thr b,.thr span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dot{font-style:normal;background:var(--gold);color:var(--on);border-radius:12px;padding:5px 10px 2px;margin-left:8px;font-size:15px;display:inline-block;line-height:1.2}
+label textarea{font-weight:400}.deal .lnk{justify-self:center}

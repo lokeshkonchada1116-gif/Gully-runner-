@@ -308,6 +308,10 @@ async function bankSms(key, req, url) {
 
 /* ---------- routes ---------- */
 const HEX = /^[0-9a-f]{16}$/;
+const askKey = (email, id) => `ask/${eh(email)}/${id}`;
+const askOut = (o) => ({ id: o.id, name: o.name, season: o.season, video: o.video, t: o.t, last: o.last });
+// What everyone sees: up to the owner's latest answer, so nothing shows before the owner has read it.
+const askPub = (o) => ({ ...askOut(o), msgs: o.msgs.slice(0, o.msgs.findLastIndex((m) => m.by === "o") + 1).map(({ by, text }) => ({ by, text })) });
 async function publicPost(path, req, ip) {
   const b = await req.json().catch(() => ({}));
   switch (path) {
@@ -372,6 +376,34 @@ async function publicPost(path, req, ip) {
         await sendMail(s, s.gmail, `Rs ${o.amount} payment check cheyandi`, t.join("\n\n") + "\n\n" + url, letter(t, "Admin open cheyandi", url));
       } catch (e) { console.error("owner mail", e.message); }
       return json({ state: "wait" });
+    }
+    case "doubt": {   // a buyer's question, or one more message in it; the owner answers in admin
+      const m = await me(req); if (!m) throw new Fail(401, "login", "ముందు login అవ్వండి.");
+      const st = await settings(), text = String(b.text || "").trim().slice(0, 1000);
+      if (text.length < 2) throw new Fail(400, "doubt", "మీ doubt రాయండి.");
+      const old = HEX.test(b.id) && (await get(askKey(m.email, b.id)));
+      if (b.id && !old) throw new Fail(404, "none", "ఈ doubt దొరకలేదు.");
+      if (!(await owned(m.email, st)).includes(old ? old.season : b.season)) throw new Fail(403, "nobuy", "ఈ season కొన్నవాళ్లే doubts అడగగలరు.");
+      const name = old ? old.name : String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!name) throw new Fail(400, "doubt", "మీ పేరు రాయండి.");
+      if (old && old.msgs.length >= 60) throw new Fail(409, "long", "కొత్త doubt గా అడగండి.");
+      await limit("doubt", m.email, 20, DAY);
+      const v = !old && HEX.test(b.video) ? await get("video/" + b.video) : null, now = Date.now();
+      const o = old || { id: rid(), email: m.email, name, season: b.season, video: v && v.season === b.season ? v.id : "", t: v ? Math.max(0, Math.min(86400, Math.floor(Number(b.t) || 0))) : 0, msgs: [], at: now, pub: false, unread: false };
+      o.msgs.push({ by: "c", text, at: now }); o.open = true; o.last = now;
+      await db().setJSON(askKey(m.email, o.id), o);
+      try {
+        await limit("doubt-mail", "owner", 30, DAY);
+        const l = [`${o.name} oka doubt adigaru.`, text, "Admin lo Doubts open chesi answer ivvandi."];
+        if (st.gmail) await sendMail(st, st.gmail, `Kotha doubt: ${o.name}`.replace(/[\r\n]/g, " "), l.join("\n\n") + "\n\n" + new URL(req.url).origin + "/admin", letter(l, "Admin open cheyandi", new URL(req.url).origin + "/admin"));
+      } catch (e) { console.error("doubt mail", e.message); }
+      return json({ ok: true, id: o.id });
+    }
+    case "doubts": {   // this person's own folder; opening it marks the answers as read
+      const m = await me(req); if (!m) throw new Fail(401, "login", "ముందు login అవ్వండి.");
+      const all = (await list(`ask/${eh(m.email)}/`)).sort((x, y) => y.last - x.last);
+      if (b.read === true) for (const o of all) if (o.unread) await db().setJSON(askKey(m.email, o.id), { ...o, unread: false });
+      return json({ doubts: all.map((o) => ({ ...askOut(o), open: o.open, unread: o.unread, msgs: o.msgs })) });
     }
     case "review": {   // only someone who paid for the season; shows after the owner has read it
       const m = await me(req); if (!m) throw new Fail(401, "login", "ముందు login అవ్వండి.");
@@ -711,6 +743,8 @@ async function adminPost(path, req, url) {
       await db().delete(x.key);
     }
     for (const x of (await db().list({ prefix: "sale/" })).blobs) { const r = await get(x.key); if (r?.email === from) await db().setJSON(x.key, { ...r, email: to }); }
+    for (const x of (await db().list({ prefix: `ask/${eh(from)}/` })).blobs) { const r = await get(x.key); await db().setJSON(askKey(to, r.id), { ...r, email: to }); await db().delete(x.key); }
+    for (const r of await list("rev/")) if (r.email === from) { const id = `${r.season}-${eh(to)}`; if (!(await get("rev/" + id))) await db().setJSON("rev/" + id, { ...r, id, email: to }); await db().delete("rev/" + r.id); }
     for (let n = 0; n < MAX_DEVICES; n++) await db().delete(devKey(from, n));
     await db().delete("otp/" + eh(from));
     return json({ moved: own.length });
@@ -729,6 +763,23 @@ async function adminPost(path, req, url) {
     const m = await accessMail(x, s, url);
     await sendMail(s, x.email, m.subject, m.text, m.html);
     return json({ email: x.email });
+  }
+  if (path === "admin/doubt") {
+    const k = `ask/${String(b.key || "")}`, o = /^ask\/[0-9a-f]{40}\/[0-9a-f]{16}$/.test(k) && (await get(k));
+    if (!o) throw new Fail(404, "gone", "Ee doubt ippudu ledu. Page refresh cheyandi.");
+    if (b.del === true) { await db().delete(k); return json({ ok: true }); }
+    if (typeof b.pub === "boolean" && b.text === undefined) { await db().setJSON(k, { ...o, pub: b.pub }); return json({ ok: true }); }
+    const text = String(b.text || "").trim().slice(0, 3000);
+    if (!text) throw new Fail(400, "text", "Answer rayandi.");
+    if (b.last !== o.last) throw new Fail(409, "changed", "Customer ippude inko message pampincharu. Page refresh chesi chudandi.");
+    const now = Date.now();
+    await db().setJSON(k, { ...o, msgs: [...o.msgs, { by: "o", text, at: now }], open: false, unread: true, pub: b.pub !== false, last: now });
+    let mailed = true;
+    try {
+      const st = await settings(), u = new URL(req.url).origin + "/#doubts", l = ["మీ doubt కి answer వచ్చింది.", text];
+      await sendMail(st, o.email, "మీ doubt కి answer వచ్చింది", l.join("\n\n") + "\n\n" + u, letter(l, "Doubts చూడండి", u));
+    } catch (e) { console.error("answer mail", e.message); mailed = false; }
+    return json({ ok: true, mailed });
   }
   if (path === "admin/review") {
     const r = /^[0-9a-f]{16}-[0-9a-f]{40}$/.test(b.id) && (await get("rev/" + b.id));
@@ -793,14 +844,15 @@ export default async (req, context) => {
         return t ? new Response(t, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
       }
       if (path === "catalog") {
-        const [all, groups, s, who, words, cps, revs] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/"), list("rev/")]);
+        const [all, groups, s, who, words, cps, revs, asks] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/"), list("rev/"), list("ask/")]);
         const mine = who ? await bought(who.email, s) : [], own = mine.filter(alive).map((r) => r.season), end = (id) => mine.find((r) => r.season === id)?.until || 0, shown = all.filter(ready);
         const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
         return json({
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
           seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
-          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), reviews: revs.filter((r) => r.ok).sort((x, y) => y.at - x.at).slice(0, 30).map(({ season, stars, text, name }) => ({ season, stars, text, name })),
+          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), qa: asks.filter((o) => o.pub).sort((x, y) => y.last - x.last).slice(0, 60).map(askPub), answers: who ? asks.filter((o) => o.email === who.email && o.unread).length : 0,
+          reviews: revs.filter((r) => r.ok).sort((x, y) => y.at - x.at).slice(0, 30).map(({ season, stars, text, name }) => ({ season, stars, text, name })),
           mine: who ? Object.fromEntries(revs.filter((r) => r.email === who.email).map(({ season, stars, text, name }) => [season, { stars, text, name }])) : {}, me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
         });
       }
@@ -812,6 +864,7 @@ export default async (req, context) => {
         return json({
           admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
+          asks: (await list("ask/")).sort((x, y) => y.open - x.open || (x.open ? x.last - y.last : y.last - x.last)).slice(0, 300).map((o) => ({ ...o, key: `${eh(o.email)}/${o.id}` })),
           reviews: (await list("rev/")).sort((x, y) => x.ok - y.ok || y.at - x.at).slice(0, 200),
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
           bank: { url: s.bankKey ? `${url.origin}/api/bank-sms/${s.bankKey}` : "", on: !!s.bankOn, ok: !!(await get("bank-ok")), last: await get("bank-last") },

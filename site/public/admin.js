@@ -23,7 +23,7 @@ async function start() {
   const code = (/^#setup=([\w-]+)$/.exec(location.hash) || [])[1];
   try { D = await api("admin/data"); } catch (e) { $("#app").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   $("#out").hidden = !D.admin;
-  if (D.admin) return where && D.seasons.concat({ id: "examples" }).some((s) => s.id === where) ? group(where) : home();
+  if (D.admin) return where === "asks" ? asks() : where && D.seasons.concat({ id: "examples" }).some((s) => s.id === where) ? group(where) : home();
   const first = D.setup;
   $("#app").innerHTML = `<div class="box"><h2>${first ? "Admin password pettandi" : "Admin login"}</h2>${first && !code ? `<p>Chat lo vachina setup link open cheyandi.</p>` : `<form><label>Password${first ? "<small>Kaneesam 8 aksharalu. Evariki cheppakandi.</small>" : ""}<input type="password" name="password" minlength="8" required autocomplete="${first ? "new" : "current"}-password"></label>${MSG}<button class="go">${first ? "Password save cheyandi" : "Login"}</button></form>${first ? "" : `<button class="lnk" id="fp">Password marchipoyara?</button>`}`}</div>`;
   if ($("#fp")) $("#fp").onclick = forgot;
@@ -44,7 +44,7 @@ const pct = (v) => Math.floor((1 - v.price / v.mrp) * 100) || 1;
 const tag = (v) => `<span class="now">${rs(v.price)}</span>${v.mrp > v.price ? `<s class="was">${rs(v.mrp)}</s><span class="off">${pct(v)}% off</span>` : ""}`;
 const act = (q, fn) => document.querySelectorAll(q).forEach((b) => (b.onclick = async () => { const m = $("#lm"); try { await fn(b); } catch (e) { m.className = "msg err"; m.textContent = e.message; m.scrollIntoView({ block: "center" }); } }));
 const swap = (a, i) => { const ids = a.map((v) => v.id); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return ids; };
-function open(id) { where = id; id ? group(id) : home(); scrollTo(0, 0); }
+function open(id) { where = id; id === "asks" ? asks() : id ? group(id) : home(); scrollTo(0, 0); }
 
 function home() {
   where = null;
@@ -57,6 +57,7 @@ function home() {
   ${D.checks.length ? `<details id="ck" class="box"><summary>Bank lo dorakani UTRs (${D.checks.length})</summary><p>Vallaki "payment raaledu" ani chupinchindi, meeku email pampaledu. Bank SMS raakunda dabbu nijanga vachi unte matrame access ivvandi.</p>${D.checks.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><div class="acts"><button class="lnk" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><button class="lnk del" data-no="${x.id}">Teeseyandi</button></div></div>`).join("")}</details>` : ""}
   ${s.payBy === "upi" ? bankBox() : ""}
   <div class="box"><p class="big">${rs(D.total)}</p><p>${D.count} sales</p></div>
+  <button class="card" data-go="asks"><b>Doubts</b><em>${((n) => (n ? `${n} ki answer ivvali` : "Open"))(D.asks.filter((o) => o.open).length)}</em></button>
   ${D.reviews.length ? `<details id="rv" class="box" ${D.reviews.some((r) => !r.ok) ? "open" : ""}><summary>Customer reviews (${D.reviews.filter((r) => !r.ok).length} kothavi)</summary><p>Konnavalle rayagalaru. Meeru "Chupinchandi" nokkaka website lo kanipistundi.</p>${D.reviews.map((r) => `<div class="card"><b>${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)} ${esc(r.name)}</b><p style="white-space:pre-line;overflow-wrap:anywhere">${esc(r.text)}<br><small>${esc(r.email)}, ${r.ok ? "website lo undi" : "inka kanipinchatledu"}</small></p><div class="acts"><button class="lnk" data-rk="${r.id}">${r.ok ? "Daacheyandi" : "Chupinchandi"}</button><button class="lnk del" data-rx="${r.id}">Delete</button></div></div>`).join("")}<p class="msg" id="rm" role="status"></p></details>` : ""}
   <div class="box"><h2>Example videos</h2><p>Website paina free ga kanipistayi.</p><button class="card" data-go="examples"><b>${inGroup("examples").length} videos</b><em>Open</em></button></div>
   <div class="box"><h2>Seasons</h2><p>Prathi season ki oka dhara. Kattina vallaki aa season lo anni videos open avutayi.</p>
@@ -274,6 +275,19 @@ function editWords() {
 }
 
 /* ---------- the videos of one season, or the examples ---------- */
+const drafts = {};   // answers half written, kept while the list redraws
+function asks(note = "") {
+  const vid = (o) => D.videos.find((v) => v.id === o.video), hm = (t) => `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>Doubts</h2><p>Mee answer "Admin" peru tho kanipistundi. Customer ki email kuda velthundi. "Andariki chupinchandi" tick unte doubt, customer peru, answer website lo andariki kanipistayi. Email kanipinchadu.</p><button class="lnk" id="cr2">Kothavi chudandi</button><p class="msg good" id="lm" role="status">${esc(note)}</p></div>${D.asks.map((o) => `<div class="box dbt" data-k="${o.key}"><b>${esc(o.name)}</b> <span class="st ${o.open ? "no" : "on"}">${o.open ? "Answer ivvali" : o.pub ? "Website lo undi" : "Customer ki matrame"}</span><br><small>${esc(o.email)}<br>${esc([D.seasons.find((s) => s.id === o.season)?.title, vid(o)?.title, vid(o) && o.t > 5 && hm(o.t)].filter(Boolean).join(", "))}, ${new Date(o.last).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small>${o.msgs.map((m) => `<div class="bub ${m.by === "o" ? "ad" : ""}"><b>${m.by === "o" ? "Admin" : esc(o.name)}</b><p>${esc(m.text)}</p></div>`).join("")}<form><label>${o.open ? "Mee answer" : "Inko message"}<textarea name="text" rows="3" maxlength="3000" required>${esc(drafts[o.key])}</textarea></label><label class="chk"><input type="checkbox" name="pub" ${o.pub || !o.msgs.some((m) => m.by === "o") ? "checked" : ""}>Andariki chupinchandi</label>${MSG}<button class="go">Answer pampandi</button></form><button class="lnk del">Delete</button></div>`).join("") || `<div class="box"><p>Inka doubts raaledu. Vasthe mee Gmail ki kuda email vastundi.</p></div>`}`;
+  $("#bk").onclick = () => open(null); $("#cr2").onclick = start;
+  document.querySelectorAll(".dbt").forEach((x) => {
+    const o = D.asks.find((y) => y.key === x.dataset.k), f = $("form", x), tx = $("textarea", x), pb = $("[name=pub]", x);
+    tx.oninput = () => { drafts[o.key] = tx.value; };
+    form(f, async () => { const r = await api("admin/doubt", { key: o.key, text: tx.value, pub: pb.checked, last: o.last }); delete drafts[o.key]; D = await api("admin/data"); asks(r.mailed ? "Answer vellindi." : "Answer website lo pettam, kaani customer ki email vellaledu."); scrollTo(0, 0); });
+    pb.onchange = async () => { if (!o.msgs.some((m) => m.by === "o")) return; const m = $(".msg", f); try { await api("admin/doubt", { key: o.key, pub: pb.checked }); o.pub = pb.checked; m.className = "msg good"; m.textContent = o.pub ? "Andariki kanipistundi." : "Customer ki matrame kanipistundi."; } catch (e) { pb.checked = o.pub; m.className = "msg err"; m.textContent = e.message; } };
+    $(".del", x).onclick = async () => { if (!confirm("Ee doubt motham teeseyala?")) return; try { await api("admin/doubt", { key: o.key, del: true }); D = await api("admin/data"); asks("Teesesaru."); } catch (e) { alert(e.message); } };
+  });
+}
 function group(id) {
   const ex = id === "examples", s = D.seasons.find((x) => x.id === id), a = inGroup(id);
   $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>${ex ? "Example videos" : esc(s.title)}</h2>${ex ? "<p>Ivi andariki free. Mee manchi videos pettandi.</p>" : `<p class="price">${tag(s)}</p>`}
