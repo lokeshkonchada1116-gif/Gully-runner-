@@ -9,7 +9,7 @@ export default {
     async sendMail({ from, to, subject, text, html }) {
       const sock = connect({ hostname: host, port }, { secureTransport: secure ? "on" : "off", allowHalfOpen: false });
       const rd = sock.readable.getReader(), wr = sock.writable.getWriter(), enc = new TextEncoder(), dec = new TextDecoder();
-      let buf = "";
+      let buf = "", early = true, clock;   // early: nothing has been handed over yet, so trying again cannot send it twice
       const work = (async () => {
         const reply = async (ok) => {
           for (;;) {
@@ -22,14 +22,15 @@ export default {
         const say = async (s, ok) => { await wr.write(enc.encode(s + "\r\n")); await reply(ok); };
         await reply("2"); await say("EHLO loki-explains", "2");
         if (auth) await say("AUTH PLAIN " + b64(`\0${auth.user}\0${auth.pass}`), "2");
-        await say(`MAIL FROM:<${line(from.address)}>`, "2"); await say(`RCPT TO:<${line(to)}>`, "2"); await say("DATA", "3");
+        await say(`MAIL FROM:<${line(from.address)}>`, "2"); await say(`RCPT TO:<${line(to)}>`, "2"); await say("DATA", "3"); early = false;
         const edge = "b" + crypto.randomUUID().replaceAll("-", ""), id = `${crypto.randomUUID()}@${from.address.split("@")[1]}`;
         const head = `From: ${word(line(from.name)).includes("=?") ? word(line(from.name)) : `"${line(from.name).replace(/["\\]/g, "")}"`} <${from.address}>\r\nTo: <${line(to)}>\r\nSubject: ${word(line(subject))}\r\nDate: ${new Date().toUTCString().replace("GMT", "+0000")}\r\nMessage-ID: <${id}>\r\nMIME-Version: 1.0\r\n`;
         await say(head + (html ? `Content-Type: multipart/alternative; boundary="${edge}"\r\n\r\n--${edge}\r\n${body("text/plain", text)}--${edge}\r\n${body("text/html", html)}--${edge}--\r\n` : body("text/plain", text)) + ".", "2");
         await wr.write(enc.encode("QUIT\r\n")).catch(() => {});
       })();
-      try { await Promise.race([work, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("SMTP timeout"), { code: "ETIMEOUT" })), 20000))]); }
-      finally { sock.close().catch(() => {}); }
+      try { await Promise.race([work, new Promise((_, no) => (clock = setTimeout(() => no(Object.assign(new Error("SMTP timeout"), { code: "ETIMEOUT" })), 15000)))]); }
+      catch (e) { if (early && !/^SMTP5/.test(e.code)) e.early = true; throw e; }
+      finally { clearTimeout(clock); work.catch(() => {}); sock.close().catch(() => {}); }
     },
   }),
 };

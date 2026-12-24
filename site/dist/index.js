@@ -77,7 +77,7 @@ var mail_default = {
     async sendMail({ from, to, subject, text, html }) {
       const sock = connect({ hostname: host, port }, { secureTransport: secure ? "on" : "off", allowHalfOpen: false });
       const rd = sock.readable.getReader(), wr = sock.writable.getWriter(), enc = new TextEncoder(), dec = new TextDecoder();
-      let buf = "";
+      let buf = "", early = true, clock;
       const work = (async () => {
         const reply = /* @__PURE__ */ __name(async (ok) => {
           for (; ; ) {
@@ -102,6 +102,7 @@ var mail_default = {
         await say(`MAIL FROM:<${line(from.address)}>`, "2");
         await say(`RCPT TO:<${line(to)}>`, "2");
         await say("DATA", "3");
+        early = false;
         const edge = "b" + crypto.randomUUID().replaceAll("-", ""), id = `${crypto.randomUUID()}@${from.address.split("@")[1]}`;
         const head = `From: ${word(line(from.name)).includes("=?") ? word(line(from.name)) : `"${line(from.name).replace(/["\\]/g, "")}"`} <${from.address}>\r
 To: <${line(to)}>\r
@@ -120,8 +121,14 @@ ${body("text/html", html)}--${edge}--\r
         });
       })();
       try {
-        await Promise.race([work, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error("SMTP timeout"), { code: "ETIMEOUT" })), 2e4))]);
+        await Promise.race([work, new Promise((_, no) => clock = setTimeout(() => no(Object.assign(new Error("SMTP timeout"), { code: "ETIMEOUT" })), 15e3))]);
+      } catch (e) {
+        if (early && !/^SMTP5/.test(e.code)) e.early = true;
+        throw e;
       } finally {
+        clearTimeout(clock);
+        work.catch(() => {
+        });
         sock.close().catch(() => {
         });
       }
@@ -288,8 +295,14 @@ async function sendMail(s, to, subject, text, html) {
     const c = await get("settings") || {};
     if (!!c.mailBad !== bad) await db().setJSON("settings", { ...c, mailBad: bad });
   }, "flag");
+  const go = /* @__PURE__ */ __name(() => t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html }), "go");
   try {
-    await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html });
+    try {
+      await go();
+    } catch (e) {
+      if (!e.early) throw e;
+      await go();
+    }
     await flag(false);
   } catch (e) {
     console.error("mail failed", e.code || e.name);
@@ -316,23 +329,16 @@ async function rzp(s, path, body2) {
   return o;
 }
 __name(rzp, "rzp");
-async function sendOtp(email, ip) {
+async function sendOtp(email, ip, origin) {
   const s = await settings();
   mailer(s);
   await limit("otp-ip", ip, 20, 36e5);
   await limit("otp", email, 6, 36e5);
   const code = String(crypto2.randomInt(0, 1e6)).padStart(6, "0"), n = rid();
   await db().setJSON("otp/" + eh(email), { h: await mac("otp" + n + code), n, x: Date.now() + 10 * 6e4 });
-  await sendMail(
-    s,
-    email,
-    `${code} - ${s.name || "LOKI EXPLAINS"} OTP`,
-    `\u0C2E\u0C40 OTP: ${code}
-
-\u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.
-\u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.`,
-    `<div style="font-family:sans-serif;max-width:420px;color:#002119"><p>Login \u0C15\u0C3F \u0C2E\u0C40 OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>\u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.</p><p style="color:#667">\u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.</p></div>`
-  );
+  const link = `${origin}/#open=${await sign({ k: "l", e: email, n: rid(), x: Date.now() + 10 * 6e4 })}`, brand = s.name || "LOKI EXPLAINS";
+  const t = [`${brand} \u0C32\u0C4B login \u0C05\u0C35\u0C4D\u0C35\u0C21\u0C3E\u0C28\u0C3F\u0C15\u0C3F \u0C2E\u0C40 OTP: ${code}`, "\u0C32\u0C47\u0C26\u0C3E \u0C15\u0C3F\u0C02\u0C26 button \u0C28\u0C4A\u0C15\u0C4D\u0C15\u0C02\u0C21\u0C3F, \u0C28\u0C47\u0C30\u0C41\u0C17\u0C3E login \u0C05\u0C35\u0C41\u0C24\u0C3E\u0C30\u0C41."], end = "OTP, button \u0C30\u0C46\u0C02\u0C21\u0C42 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C47 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C3E\u0C2F\u0C3F. \u0C35\u0C40\u0C1F\u0C3F\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C2A\u0C02\u0C2A\u0C15\u0C02\u0C21\u0C3F. \u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.";
+  await sendMail(s, email, `\u0C2E\u0C40 login OTP ${code} - ${brand}`, [...t, link, end].join("\n\n"), letter(t, "Login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F", link, end).replace(code, `<b style="font-size:30px;letter-spacing:4px;white-space:nowrap">${code}</b>`));
 }
 __name(sendOtp, "sendOtp");
 async function owned(email, s) {
@@ -605,7 +611,7 @@ async function publicPost(path, req, ip) {
       if (m && m.email === o.email) return json({ next: "watch", email: o.email });
       let mailError = null;
       try {
-        await sendOtp(o.email, ip);
+        await sendOtp(o.email, ip, new URL(req.url).origin);
       } catch (e) {
         mailError = e.message;
       }
@@ -618,7 +624,7 @@ async function publicPost(path, req, ip) {
       if (!(await owned(email, s)).length && (await claims(email)).length) throw new Fail(409, "upiwait", WAIT);
       if (!(await owned(email, s)).length)
         throw new Fail(404, "none", "\u0C08 email \u0C24\u0C4B \u0C07\u0C02\u0C15\u0C3E \u0C15\u0C4A\u0C28\u0C32\u0C47\u0C26\u0C41. Payment \u0C1A\u0C47\u0C38\u0C3F\u0C28\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C07\u0C1A\u0C4D\u0C1A\u0C3F\u0C28 email \u0C30\u0C3E\u0C2F\u0C02\u0C21\u0C3F.");
-      await sendOtp(email, ip);
+      await sendOtp(email, ip, new URL(req.url).origin);
       return json({ ok: true });
     }
     case "otp-check": {

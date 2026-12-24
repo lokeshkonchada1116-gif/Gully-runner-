@@ -124,7 +124,8 @@ async function sendMail(s, to, subject, text, html) {
   const t = mailer(s);
   // Remembers a refused Gmail login so the admin page can warn about it until an email goes out again.
   const flag = async (bad) => { const c = (await get("settings")) || {}; if (!!c.mailBad !== bad) await db().setJSON("settings", { ...c, mailBad: bad }); };
-  try { await t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html }); await flag(false); }
+  const go = () => t.sendMail({ from: { name: s.name || "LOKI EXPLAINS", address: s.gmail }, to, subject, text, html });
+  try { try { await go(); } catch (e) { if (!e.early) throw e; await go(); } await flag(false); }   // Gmail sometimes doesn't answer the first time
   catch (e) { console.error("mail failed", e.code || e.name); if (e.code === "SMTP535" || e.code === "SMTP534") { await flag(true); throw new Fail(502, "mail", "Gmail login avvaledu: Gmail address leda App Password tappu. Ade Gmail account lo kotha App Password teesukoni Settings lo pettandi."); } throw new Fail(502, "mail", "Email వెళ్లలేదు. కొంతసేపు ఆగి మళ్లీ ప్రయత్నించండి."); }
 }
 async function rzp(s, path, body) {
@@ -138,16 +139,17 @@ async function rzp(s, path, body) {
   if (!r.ok) { console.error("razorpay", path.split("/")[1], r.status, o?.error?.code); throw new Fail(502, "pay", "Payment service స్పందించలేదు. మళ్లీ ప్రయత్నించండి."); }
   return o;
 }
-async function sendOtp(email, ip) {
+async function sendOtp(email, ip, origin) {
   const s = await settings();
   mailer(s);
   await limit("otp-ip", ip, 20, 3600e3);
   await limit("otp", email, 6, 3600e3);
   const code = String(crypto.randomInt(0, 1e6)).padStart(6, "0"), n = rid();
   await db().setJSON("otp/" + eh(email), { h: await mac("otp" + n + code), n, x: Date.now() + 10 * 60e3 });
-  await sendMail(s, email, `${code} - ${s.name || "LOKI EXPLAINS"} OTP`,
-    `మీ OTP: ${code}\n\nఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.\nమీరు అడగకపోతే ఈ email ని వదిలేయండి.`,
-    `<div style="font-family:sans-serif;max-width:420px;color:#002119"><p>Login కి మీ OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>ఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.</p><p style="color:#667">మీరు అడగకపోతే ఈ email ని వదిలేయండి.</p></div>`);
+  // Built like the "your videos are open" email, which reaches the inbox, and with a button for anyone who can't copy the code.
+  const link = `${origin}/#open=${await sign({ k: "l", e: email, n: rid(), x: Date.now() + 10 * 60e3 })}`, brand = s.name || "LOKI EXPLAINS";
+  const t = [`${brand} లో login అవ్వడానికి మీ OTP: ${code}`, "లేదా కింద button నొక్కండి, నేరుగా login అవుతారు."], end = "OTP, button రెండూ 10 నిమిషాలే పనిచేస్తాయి. వీటిని ఎవరికీ పంపకండి. మీరు అడగకపోతే ఈ email ని వదిలేయండి.";
+  await sendMail(s, email, `మీ login OTP ${code} - ${brand}`, [...t, link, end].join("\n\n"), letter(t, "Login అవ్వండి", link, end).replace(code, `<b style="font-size:30px;letter-spacing:4px;white-space:nowrap">${code}</b>`));
 }
 
 /* ---------- purchases ---------- */
@@ -394,7 +396,7 @@ async function publicPost(path, req, ip) {
       const m = await me(req);
       if (m && m.email === o.email) return json({ next: "watch", email: o.email });
       let mailError = null;
-      try { await sendOtp(o.email, ip); } catch (e) { mailError = e.message; }
+      try { await sendOtp(o.email, ip, new URL(req.url).origin); } catch (e) { mailError = e.message; }
       return json({ next: "otp", email: o.email, mailError });
     }
     case "otp": {
@@ -404,7 +406,7 @@ async function publicPost(path, req, ip) {
       if (!(await owned(email, s)).length && (await claims(email)).length) throw new Fail(409, "upiwait", WAIT);
       if (!(await owned(email, s)).length)
         throw new Fail(404, "none", "ఈ email తో ఇంకా కొనలేదు. Payment చేసినప్పుడు ఇచ్చిన email రాయండి.");
-      await sendOtp(email, ip);
+      await sendOtp(email, ip, new URL(req.url).origin);
       return json({ ok: true });
     }
     case "otp-check": {
