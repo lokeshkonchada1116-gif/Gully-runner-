@@ -1,0 +1,85 @@
+import { createPiperPhonemize } from "https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/dist/piper-o91UDS6e.js";
+import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/ort.wasm.min.mjs";
+const V = self.location.origin + "/v/", W = "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize";
+ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.22.0/dist/"; ort.env.logLevel = "error";
+const T = (t, a, d) => new ort.Tensor(t, a, d), BI = a => BigInt64Array.from(a, BigInt);
+let cur, S, C, KV, KS = {}, IDS, ENC, CON, label = "";
+async function file(p, big) {
+  const u = V + p; let c; try { c = await caches.open("voices"); const h = await c.match(u); if (h) return h } catch {}
+  const r = await fetch(u); if (!r.ok) throw Error("download " + r.status);
+  let buf; if (big && r.body) {
+    const tot = +r.headers.get("content-length") || big, parts = []; let n = 0, last = 0; const rd = r.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; if (n - last > 1e6) { last = n; postMessage({ dl: Math.min(1, n / tot), mb: n / 1e6, label }) } }
+    buf = new Blob(parts);
+  } else buf = await r.blob();
+  try { await c.put(u, new Response(buf)) } catch {}
+  return new Response(buf);
+}
+const model = async (p, big) => ort.InferenceSession.create(new Uint8Array(await (await file(p, big)).arrayBuffer()), { executionProviders: ["wasm"] });
+async function load(v) {
+  const key = v.k ? "k" : v.path; if (cur === key) return;
+  cur = null; if (S) { await S.release?.(); S = null } label = "voice";
+  if (v.k) { KV = (await (await file("k/tokenizer.json")).json()).model.vocab; C = await (await file("en/en_US/ljspeech/medium/en_US-ljspeech-medium.onnx.json")).json(); IDS = Object.fromEntries(Object.entries(C.phoneme_id_map).map(([c, i]) => [i[0], c])); S = await model("k/onnx/model_quantized.onnx", 92e6) }
+  else { C = await (await file(v.path + ".onnx.json")).json(); S = await model(v.path + ".onnx", 63e6) }
+  cur = key;
+}
+const ids = (t, lang) => new Promise(async (ok, no) => {
+  try {
+    const m = await createPiperPhonemize({ print: d => ok(JSON.parse(d).phoneme_ids), printErr: e => no(Error(e)), locateFile: u => u.endsWith(".wasm") ? W + ".wasm" : u.endsWith(".data") ? W + ".data" : u });
+    m.callMain(["-l", lang, "--input", JSON.stringify([{ text: t }]), "--espeak_data", "/espeak-ng-data"]);
+  } catch (e) { no(e) }
+});
+// Piper 1.5 models use one id for each diphthong
+const merge = x => { if (!C.vowel_clusters) return x; const M = C.phoneme_id_map, o = [...x]; for (const [a, b] of C.vowel_clusters) { const j = M[a + b]; if (j) for (let i = 0; i + 2 < o.length; i++) if (o[i] === M[a][0] && o[i + 1] === 0 && o[i + 2] === M[b][0]) o.splice(i, 3, j[0]) } return o };
+async function speak(v, t, speed) {
+  if (!v.k) {
+    const x = merge(await ids(t, C.espeak.voice)), n = C.inference, f = { input: T("int64", BI(x), [1, x.length]), input_lengths: T("int64", BI([x.length]), [1]), scales: T("float32", Float32Array.of(n.noise_scale, n.length_scale / speed, n.noise_w), [3]) };
+    if (C.num_speakers > 1) f.sid = T("int64", BI([v.sid || 0]), [1]);
+    return [(await S.run(f))[S.outputNames[0]].data, C.audio.sample_rate];
+  }
+  const lang = { a: "en-us", b: "en-gb-x-rp", h: "hi", e: "es", f: "fr", i: "it", p: "pt-br" }[v.k[0]];
+  let p = (await ids(t, lang)).filter(i => i > 2).map(i => IDS[i] || "").join("");
+  if (/^en/.test(lang)) { p = p.replace(/ʲ/g, "j").replace(/r/g, "ɹ").replace(/x/g, "k").replace(/ɬ/g, "l").replace(/ z(?=[;:,.!? ]|$)/g, "z"); if (lang === "en-us") p = p.replace(/(nˈaɪn)ti(?!ː)/g, "$1di") }
+  const x = [...p].map(c => KV[c]).filter(i => i !== undefined).slice(0, 508); if (!x.length) return [new Float32Array(0), 24000];
+  const st = KS[v.k] ||= new Float32Array(await (await file("k/voices/" + v.k + ".bin")).arrayBuffer()), o = Math.min(x.length, st.length / 256 - 1) * 256;
+  return [(await S.run({ input_ids: T("int64", BI([0, ...x, 0]), [1, x.length + 2]), style: T("float32", st.slice(o, o + 256), [1, 256]), speed: T("float32", Float32Array.of(speed), [1]) }))[S.outputNames[0]].data, 24000];
+}
+// OpenVoice V2 tone-colour conversion, 22.05 kHz
+const N = 1024, HOP = 256, WIN = Float64Array.from({ length: N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N)), COS = WIN.map((_, i) => Math.cos(2 * Math.PI * i / N)), SIN = WIN.map((_, i) => -Math.sin(2 * Math.PI * i / N)), REV = Uint16Array.from({ length: N }, (_, i) => { let r = 0; for (let b = 0; b < 10; b++) r |= (i >> b & 1) << 9 - b; return r });
+function spec(x) {
+  const P = 384, L = x.length, at = i => { i -= P; if (i < 0) i = -i; if (i >= L) i = 2 * L - 2 - i; return x[i] || 0 }, F = 1 + Math.floor((L + 2 * P - N) / HOP), out = new Float32Array(513 * F), re = new Float64Array(N), im = new Float64Array(N);
+  for (let f = 0; f < F; f++) {
+    for (let i = 0; i < N; i++) { re[REV[i]] = at(f * HOP + i) * WIN[i]; im[i] = 0 }
+    for (let s = 2; s <= N; s *= 2) { const h = s / 2, k = N / s; for (let i = 0; i < N; i += s) for (let j = 0; j < h; j++) { const c = COS[j * k], d = SIN[j * k], a = i + j, b = a + h, tr = re[b] * c - im[b] * d, ti = re[b] * d + im[b] * c; re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti } }
+    for (let b = 0; b < 513; b++) out[b * F + f] = Math.sqrt(re[b] ** 2 + im[b] ** 2 + 1e-6);
+  }
+  return [out, F];
+}
+async function embed([s, F]) {
+  if (!ENC) ENC = await model("o/ref_encoder.onnx"); const t = new Float32Array(s.length); for (let f = 0; f < F; f++) for (let b = 0; b < 513; b++) t[f * 513 + b] = s[b * F + f];
+  return Float32Array.from((await ENC.run({ spec: T("float32", t, [1, F, 513]) }))[ENC.outputNames[0]].data);
+}
+function resample(x, a, b) { if (a === b) return x; const n = Math.floor(x.length * b / a), o = new Float32Array(n), q = a / b; for (let i = 0; i < n; i++) { const p = i * q, k = p | 0, t = p - k, m = x[k - 1] ?? x[k], c = x[k], d = x[k + 1] ?? c, e = x[k + 2] ?? d; o[i] = c + .5 * t * (d - m + t * (2 * m - 5 * c + 4 * d - e + t * (3 * (c - d) + e - m))) } return o }
+const gauss = n => Float32Array.from({ length: n }, () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random()));
+async function convert(x, tgt, src) {
+  if (!CON) { label = "cloning engine"; CON = await model("o/converter.onnx", 33e6) } const s = spec(x); src ||= await embed(s);
+  return [(await CON.run({ spec: T("float32", s[0], [1, 513, s[1]]), noise: T("float32", gauss(192 * s[1]), [1, 192, s[1]]), src_se: T("float32", src, [1, 256, 1]), tgt_se: T("float32", Float32Array.from(tgt), [1, 256, 1]) }))[CON.outputNames[0]].data, src];
+}
+const cosine = (a, b) => { let d = 0, x = 0, y = 0; for (let i = 0; i < 256; i++) { d += a[i] * b[i]; x += a[i] ** 2; y += b[i] ** 2 } return d / Math.sqrt(x * y) };
+function split(t, max = 220) { const o = []; for (const s of t.match(/[^.!?।\n]+[.!?।]*/g) || []) { let c = ""; for (const w of s.trim().split(/\s+/)) { if ((c + " " + w).length > max && c) { o.push(c); c = "" } c = c ? c + " " + w : w } if (/[\p{L}\p{N}]/u.test(c)) o.push(c) } return o }
+function wav(f, sr) { const b = new DataView(new ArrayBuffer(44 + f.length * 2)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, "RIFF"); b.setUint32(4, 36 + f.length * 2, true); w(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, "data"); b.setUint32(40, f.length * 2, true); for (let i = 0; i < f.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i])) * 32767, true); return new Blob([b.buffer], { type: "audio/wav" }) }
+function join(out) { const a = new Float32Array(out.reduce((s, x) => s + x.length, 0)); let o = 0, pk = 0; for (const x of out) { a.set(x, o); o += x.length } for (const v of a) pk = Math.max(pk, Math.abs(v)); if (pk) for (let i = 0; i < a.length; i++) a[i] *= .92 / pk; return a }
+onmessage = async ({ data: d }) => {
+  try {
+    if (d.op === "embed") return postMessage({ emb: [...await embed(spec(d.pcm))] });
+    await load(d.v); if (d.op === "load") { if (d.clone && !CON) { label = "cloning engine"; CON = await model("o/converter.onnx", 33e6) } return postMessage({ ready: 1 }) }
+    if (d.op === "demo") { // voice A re-voiced as voice B, with a similarity check
+      const [a, ra] = await speak(d.v, d.text, 1), A = resample(a, ra, 22050); await load(d.to); const [b, rb] = await speak(d.to, d.text, 1), tgt = await embed(spec(resample(b, rb, 22050)));
+      postMessage({ part: .5 }); const [y, src] = await convert(A, tgt), got = await embed(spec(y)); return postMessage({ wav: wav(join([y]), 22050), before: cosine(src, tgt), after: cosine(got, tgt) });
+    }
+    const ps = split(d.text), out = [], cues = []; let sr, src, at = 0; if (!ps.length) throw Error("empty");
+    for (let i = 0; i < ps.length; i++) { let [x, r] = await speak(d.v, ps[i], d.speed); if (d.clone && x.length > 4000) { [x, src] = await convert(resample(x, r, 22050), d.clone, src); r = 22050 } else if (d.clone) { x = resample(x, r, 22050); r = 22050 } sr = r; cues.push([at, at + x.length / sr, ps[i]]); at += x.length / sr + .28; out.push(x, new Float32Array(sr * .28 | 0)); postMessage({ part: (i + 1) / ps.length }) }
+    postMessage({ wav: wav(join(out), sr), cues });
+  } catch (e) { postMessage({ error: String(e && e.message || e) }) }
+};

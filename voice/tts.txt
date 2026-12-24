@@ -30,15 +30,17 @@ const ids = (t, lang) => new Promise(async (ok, no) => {
     m.callMain(["-l", lang, "--input", JSON.stringify([{ text: t }]), "--espeak_data", "/espeak-ng-data"]);
   } catch (e) { no(e) }
 });
+// Piper 1.5 models use one id for each diphthong
+const merge = x => { if (!C.vowel_clusters) return x; const M = C.phoneme_id_map, o = [...x]; for (const [a, b] of C.vowel_clusters) { const j = M[a + b]; if (j) for (let i = 0; i + 2 < o.length; i++) if (o[i] === M[a][0] && o[i + 1] === 0 && o[i + 2] === M[b][0]) o.splice(i, 3, j[0]) } return o };
 async function speak(v, t, speed) {
   if (!v.k) {
-    const x = await ids(t, C.espeak.voice), n = C.inference, f = { input: T("int64", BI(x), [1, x.length]), input_lengths: T("int64", BI([x.length]), [1]), scales: T("float32", Float32Array.of(n.noise_scale, n.length_scale / speed, n.noise_w), [3]) };
-    if (C.num_speakers > 1) f.sid = T("int64", BI([0]), [1]);
+    const x = merge(await ids(t, C.espeak.voice)), n = C.inference, f = { input: T("int64", BI(x), [1, x.length]), input_lengths: T("int64", BI([x.length]), [1]), scales: T("float32", Float32Array.of(n.noise_scale, n.length_scale / speed, n.noise_w), [3]) };
+    if (C.num_speakers > 1) f.sid = T("int64", BI([v.sid || 0]), [1]);
     return [(await S.run(f))[S.outputNames[0]].data, C.audio.sample_rate];
   }
-  const lang = { a: "en-us", b: "en-gb-x-rp", h: "hi" }[v.k[0]];
+  const lang = { a: "en-us", b: "en-gb-x-rp", h: "hi", e: "es", f: "fr", i: "it", p: "pt-br" }[v.k[0]];
   let p = (await ids(t, lang)).filter(i => i > 2).map(i => IDS[i] || "").join("");
-  if (lang !== "hi") { p = p.replace(/ʲ/g, "j").replace(/r/g, "ɹ").replace(/x/g, "k").replace(/ɬ/g, "l").replace(/ z(?=[;:,.!? ]|$)/g, "z"); if (lang === "en-us") p = p.replace(/(nˈaɪn)ti(?!ː)/g, "$1di") }
+  if (/^en/.test(lang)) { p = p.replace(/ʲ/g, "j").replace(/r/g, "ɹ").replace(/x/g, "k").replace(/ɬ/g, "l").replace(/ z(?=[;:,.!? ]|$)/g, "z"); if (lang === "en-us") p = p.replace(/(nˈaɪn)ti(?!ː)/g, "$1di") }
   const x = [...p].map(c => KV[c]).filter(i => i !== undefined).slice(0, 508); if (!x.length) return [new Float32Array(0), 24000];
   const st = KS[v.k] ||= new Float32Array(await (await file("k/voices/" + v.k + ".bin")).arrayBuffer()), o = Math.min(x.length, st.length / 256 - 1) * 256;
   return [(await S.run({ input_ids: T("int64", BI([0, ...x, 0]), [1, x.length + 2]), style: T("float32", st.slice(o, o + 256), [1, 256]), speed: T("float32", Float32Array.of(speed), [1]) }))[S.outputNames[0]].data, 24000];

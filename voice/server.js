@@ -17,7 +17,7 @@ const DEF = {
 const HD = "Achernar Aoede Autonoe Callirrhoe Despina Erinome Gacrux Kore Laomedeia Leda Pulcherrima Sulafat Vindemiatrix Zephyr Achird Algenib Algieba Alnilam Charon Enceladus Fenrir Iapetus Orus Puck Rasalgethi Sadachbia Sadaltager Schedar Umbriel Zubenelgenubi".split(" ");
 const LANGS = ["te-IN", "hi-IN", "ta-IN", "kn-IN", "ml-IN", "mr-IN", "bn-IN", "gu-IN", "en-IN", "en-US", "en-GB", "es-ES", "fr-FR", "de-DE", "ja-JP"];
 const OPEN = ["padmavathi", "venkatesh", "kristin", "ljspeech", "bryce", "john", "norman", "cori", "ald", "siwis", "thorsten"];
-const KOKO = ["af_heart", "af_bella", "af_nicole", "af_sarah", "af_aoede", "af_kore", "am_michael", "am_fenrir", "am_puck", "am_onyx", "bf_emma", "bf_isabella", "bm_george", "bm_fable", "hf_alpha", "hf_beta", "hm_omega", "hm_psi"];
+const KOKO = "af_heart af_bella af_nicole af_sarah af_aoede af_kore af_alloy af_nova af_sky af_jessica af_river am_michael am_fenrir am_puck am_onyx am_echo am_eric am_liam am_adam bf_emma bf_isabella bf_alice bf_lily bm_george bm_fable bm_lewis bm_daniel hf_alpha hf_beta hm_omega hm_psi ef_dora em_alex ff_siwis if_sara im_nicola pf_dora pm_alex".split(" "), OSLR = { te: 39, kn: 45, ta: 40, ml: 38, mr: 9, gu: 35 };
 const STYLE = { natural: "natural, clear and warm narration", excited: "excited, high energy", calm: "calm and soothing", story: "engaging storyteller, expressive", news: "confident news presenter", sad: "sad and emotional" };
 const HF = "https://huggingface.co/", G = "https://generativelanguage.googleapis.com/v1beta/";
 const b64 = s => Uint8Array.from(atob(s), x => x.charCodeAt(0));
@@ -37,6 +37,7 @@ CREATE INDEX IF NOT EXISTS gu ON gens(uid,at);
 CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEXT,emb TEXT,gid TEXT,at INT);`);
   }
   canGem(u) { return !!this.get("gem") && !!u && (u.role === "owner" || (this.cfg().gemAll && u.plan !== "free")) }
+  cap(u) { return u.role === "owner" ? 60 : 8 }
   paid(u) { if (u.role !== "owner" && u.plan === "free") throw new Err("This needs a paid plan.", 402) }
   // Gemini speech: tries the full model, then the lite one when the free daily limit is used up
   async gemini(text, voice, style, sp) {
@@ -111,6 +112,12 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
       }
       if (!u) throw new Err("Please log in first.", 401);
       if (p === "account") return J({ gens: this.all("SELECT id,voice,chars,lic,snip,at FROM gens WHERE uid=? ORDER BY at DESC LIMIT 50", u.id), orders: this.all("SELECT id,plan,amount,utr,status,at FROM orders WHERE uid=? ORDER BY at DESC LIMIT 20", u.id) });
+      if (p === "library") {
+        if (!this.canGem(u)) throw new Err("This needs a Google AI Studio key in Admin."); const f = new URL(req.url).searchParams, g = new URLSearchParams({ type: "prebuilt", page_size: "60" });
+        if (f.get("q")) g.set("search", f.get("q").slice(0, 60)); if (/^(female|male)$/.test(f.get("sex"))) g.set("gender", f.get("sex"));
+        const q = await fetch(G + "voices?" + g, { headers: { "x-goog-api-key": this.get("gem") } }), d = await q.json().catch(() => ({})); if (!q.ok) throw new Err("Google: " + (d.error?.message || q.status), 502);
+        return J({ voices: (d.voices || []).map(v => ({ id: v.id || v.name, name: v.display_name || v.displayName || v.id, sex: v.gender, accent: v.accent, lang: v.language_code || v.languageCode, about: String(v.description || "").slice(0, 140) })) });
+      }
       if (p === "admin") {
         this.own(u); return J({
           cfg: c, gkey: !!this.get("gkey"), gem: !!this.get("gem"), hdUsed: this.hdUsed(),
@@ -143,7 +150,8 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
       await this.setPw(u.id, b.password); return this.login(u);
     }
     if (p === "gen") {
-      const text = this.text(b.text, 5000); let vn = b.voice; if (!OPEN.includes(vn) && !KOKO.includes(vn)) throw new Err("Please choose a voice.");
+      const text = this.text(b.text, 5000); let vn = b.voice; const os = /^([a-z]{2})-(\d{1,2})$/.exec(vn); if (!OPEN.includes(vn) && !KOKO.includes(vn) && !(os && +os[2] < OSLR[os[1]])) throw new Err("Please choose a voice.");
+      if (os) vn = String(b.label || vn).slice(0, 40);
       if (b.clone) { this.paid(u); const k = this.one("SELECT name FROM clones WHERE id=? AND uid=?", String(b.clone), u.id); if (!k) throw new Err("Your cloned voice was not found."); vn = "Clone: " + k.name }
       this.charge(u, text.length); return J({ id: this.log(u, vn, text), me: this.me(this.fresh(u.id)) });
     }
@@ -172,7 +180,7 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
     if (p === "clone") {
       this.paid(u); if (b.consent !== true) throw new Err("Please confirm that this is your own voice.");
       const e = b.emb, name = String(b.name || "").trim().slice(0, 30) || "My voice"; if (!Array.isArray(e) || e.length !== 256 || !e.every(Number.isFinite)) throw new Err("The recording did not work. Please record again.");
-      if (this.one("SELECT count(*) n FROM clones WHERE uid=?", u.id).n >= 5) throw new Err("You can keep up to 5 voices. Delete one first."); this.limit("c" + u.id, 10, 36e5);
+      if (this.one("SELECT count(*) n FROM clones WHERE uid=?", u.id).n >= this.cap(u)) throw new Err("Your voice list is full. Delete one first."); this.limit("c" + u.id, 10, 36e5);
       const id = rnd(6); this.q.exec("INSERT INTO clones VALUES(?,?,?,?,?,NULL,?)", id, u.id, name, b.sex === "f" ? "f" : "m", JSON.stringify(e.map(x => +x.toFixed(5))), Date.now());
       let hd = 0, hdError;
       if (this.canGem(u) && b.source && b.say) {
@@ -183,9 +191,20 @@ CREATE TABLE IF NOT EXISTS clones(id TEXT PRIMARY KEY,uid TEXT,name TEXT,sex TEX
       }
       return J({ id, hd, hdError });
     }
+    if (p === "design" || p === "library/add") {
+      if (!this.canGem(u)) throw new Err("This needs a Google AI Studio key in Admin.");
+      if (this.one("SELECT count(*) n FROM clones WHERE uid=?", u.id).n >= this.cap(u)) throw new Err("Your voice list is full. Delete one first."); this.limit("d" + u.id, 30, 36e5);
+      const id = rnd(6), name = String(b.name || "").trim().slice(0, 30) || "New voice", sex = b.sex === "f" ? "f" : "m"; let gid, sample;
+      if (p === "design") {
+        const q = await fetch(G + "voices", { method: "POST", headers: { "content-type": "application/json", "x-goog-api-key": this.get("gem") }, body: JSON.stringify({ store: true, voice: { model: "gemini-3.8-flash-tts", type: "prompted", display_name: name, gender: sex === "f" ? "female" : "male", language_code: LANGS.includes(b.lang) ? b.lang : "te-IN", prompted: { input: this.text(b.prompt, 600) } } }) });
+        const d = await q.json().catch(() => ({})); gid = d.id || d.name?.replace(/^voices\//, ""); sample = d.sample_audio?.data || d.sampleAudio?.data;
+        if (!q.ok || !gid) { console.error("design", q.status, d.error?.message); throw new Err("Google: " + (d.error?.message || "error " + q.status), 502) }
+      } else { gid = String(b.id || ""); if (!/^[\w.\/-]{2,120}$/.test(gid)) throw new Err("Please choose a voice.") }
+      this.q.exec("INSERT INTO clones VALUES(?,?,?,?,?,?,?)", id, u.id, name, sex, p === "design" ? '"design"' : '"library"', gid, Date.now()); return J({ id, sample });
+    }
     if (p === "clone/delete") {
-      const k = this.one("SELECT gid FROM clones WHERE id=? AND uid=?", String(b.id), u.id); if (!k) throw new Err("Voice not found");
-      if (k.gid && this.get("gem")) { const q = await fetch(G + "voices/" + encodeURIComponent(k.gid), { method: "DELETE", headers: { "x-goog-api-key": this.get("gem") } }); if (!q.ok && q.status !== 404) throw new Err("Google could not delete it. Please try again.", 502) }
+      const k = this.one("SELECT gid,emb FROM clones WHERE id=? AND uid=?", String(b.id), u.id); if (!k) throw new Err("Voice not found");
+      if (k.gid && k.emb !== '"library"' && this.get("gem")) { const q = await fetch(G + "voices/" + encodeURIComponent(k.gid), { method: "DELETE", headers: { "x-goog-api-key": this.get("gem") } }); if (!q.ok && q.status !== 404) throw new Err("Google could not delete it. Please try again.", 502) }
       this.q.exec("DELETE FROM clones WHERE id=?", String(b.id)); return J({ ok: 1 });
     }
     if (p === "order") {
@@ -225,9 +244,9 @@ export default {
       if (req.method === "POST") { const o = req.headers.get("origin"); if (o && o !== url.origin) return J({ error: "Bad request" }, 403); if (+req.headers.get("content-length") > (p === "/api/clone" ? 6e6 : 60000)) return J({ error: "That is too large" }, 413) }
       return env.VOICE.get(env.VOICE.idFromName("main")).fetch(req);
     }
-    const m = /^\/v\/((?:te|en|es|fr|de)\/([a-z]{2}_[A-Z]{2})\/([a-z]+)\/(low|medium)\/\2-\3-\4\.onnx(?:\.json)?)$/.exec(p);
+    const m = /^\/v\/((?:te|en|es|fr|de|kn|ta|ml|mr|gu)\/([a-z]{2}_[A-Z]{2})\/([a-z]+)\/(low|medium)\/\2-\3-\4\.onnx(?:\.json)?)$/.exec(p);
     const k = /^\/v\/k\/(onnx\/model_quantized\.onnx|tokenizer\.json|voices\/([a-z_]+)\.bin)$/.exec(p), o = /^\/v\/o\/((?:ref_encoder|converter)\.onnx)$/.exec(p);
-    const src = m && OPEN.includes(m[3]) ? "rhasspy/piper-voices/resolve/main/" + m[1] : k && (!k[2] || KOKO.includes(k[2])) ? "onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/" + k[1] : o ? "moonbox-dev/OpenVoiceV2-ONNX/resolve/9c780bcb377cbeb1a61916abbf24ef926bffa605/int8/" + o[1] : 0;
+    const src = m && (OPEN.includes(m[3]) || (m[3] === "google" && OSLR[m[2].slice(0, 2)])) ? "rhasspy/piper-voices/resolve/main/" + m[1] : k && (!k[2] || KOKO.includes(k[2])) ? "onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/" + k[1] : o ? "moonbox-dev/OpenVoiceV2-ONNX/resolve/9c780bcb377cbeb1a61916abbf24ef926bffa605/int8/" + o[1] : 0;
     if (src) {
       const r = await fetch(HF + src, { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 2592000, "300-599": 0 } } });
       if (!r.ok) { console.error("voice", r.status, src); return new Response("voice " + r.status, { status: 502 }) }
