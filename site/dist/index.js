@@ -275,7 +275,7 @@ var claims = /* @__PURE__ */ __name(async (email) => (await Promise.all((await d
 var claimKey = /* @__PURE__ */ __name((o) => `claim/${eh(o.email)}/${o.id}`, "claimKey");
 var WAIT = "\u0C2E\u0C40 payment \u0C35\u0C3F\u0C35\u0C30\u0C3E\u0C32\u0C41 \u0C05\u0C02\u0C26\u0C3E\u0C2F\u0C3F. \u0C1A\u0C42\u0C38\u0C3F confirm \u0C1A\u0C47\u0C2F\u0C17\u0C3E\u0C28\u0C47 email \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C15\u0C1F\u0C4D\u0C1F\u0C15\u0C02\u0C21\u0C3F.";
 var h = /* @__PURE__ */ __name((x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]), "h");
-var letter = /* @__PURE__ */ __name((lines, btn, url, after = "") => `<div style="font-family:sans-serif;max-width:440px;color:#0b1550;font-size:16px;line-height:1.5">${lines.map((l) => `<p>${h(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${h(url)}" style="background:#ffc21a;color:#0b1550;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:8px;display:inline-block">${h(btn)}</a></p>${after ? `<p style="color:#667;font-size:14px">${h(after)}</p>` : ""}</div>`, "letter");
+var letter = /* @__PURE__ */ __name((lines, btn, url, after = "") => `<div style="font-family:sans-serif;max-width:440px;color:#002119;font-size:16px;line-height:1.5">${lines.map((l) => `<p>${h(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${h(url)}" style="background:#ff7a45;color:#002119;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:8px;display:inline-block">${h(btn)}</a></p>${after ? `<p style="color:#667;font-size:14px">${h(after)}</p>` : ""}</div>`, "letter");
 function mailer(s) {
   if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email \u0C07\u0C02\u0C15\u0C3E set \u0C1A\u0C47\u0C2F\u0C32\u0C47\u0C26\u0C41.");
   const opt = env("TEST_SMTP_PORT") ? { host: "127.0.0.1", port: +env("TEST_SMTP_PORT"), secure: false, ignoreTLS: true } : { host: "smtp.gmail.com", port: 465, secure: true, auth: { user: s.gmail, pass: s.gmailPass } };
@@ -331,7 +331,7 @@ async function sendOtp(email, ip) {
 
 \u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.
 \u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.`,
-    `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Login \u0C15\u0C3F \u0C2E\u0C40 OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>\u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.</p><p style="color:#667">\u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.</p></div>`
+    `<div style="font-family:sans-serif;max-width:420px;color:#002119"><p>Login \u0C15\u0C3F \u0C2E\u0C40 OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>\u0C07\u0C26\u0C3F 10 \u0C28\u0C3F\u0C2E\u0C3F\u0C37\u0C3E\u0C32\u0C41 \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C38\u0C4D\u0C24\u0C41\u0C02\u0C26\u0C3F. \u0C26\u0C40\u0C28\u0C4D\u0C28\u0C3F \u0C0E\u0C35\u0C30\u0C3F\u0C15\u0C40 \u0C1A\u0C46\u0C2A\u0C4D\u0C2A\u0C15\u0C02\u0C21\u0C3F.</p><p style="color:#667">\u0C2E\u0C40\u0C30\u0C41 \u0C05\u0C21\u0C17\u0C15\u0C2A\u0C4B\u0C24\u0C47 \u0C08 email \u0C28\u0C3F \u0C35\u0C26\u0C3F\u0C32\u0C47\u0C2F\u0C02\u0C21\u0C3F.</p></div>`
   );
 }
 __name(sendOtp, "sendOtp");
@@ -409,7 +409,7 @@ var look = /* @__PURE__ */ __name((s) => ({
   name: s.name || "LOKI EXPLAINS",
   logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg",
   links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
-  colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" },
+  colors: !s.colors || s.colors.main === "#1a41dc" && s.colors.btn === "#ffc21a" && s.colors.bg === "#eef2ff" ? { main: "#00664f", btn: "#ff7a45", bg: "#e6f4ec" } : s.colors,
   banner: { on: false, te: "", en: "", url: "", ...s.banner, img: s.banner?.photo ? `/api/thumb/${s.banner.photo}` : "" },
   wa: s.wa || "",
   parts: (s.parts || PARTS.map((id) => ({ id, on: true }))).map((p) => p.photo ? { ...p, img: `/api/thumb/${p.photo}` } : p)
@@ -672,7 +672,7 @@ async function publicPost(path, req, ip) {
 
 Idi 10 nimishalu pani chestundi. Evariki cheppakandi.
 Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.`,
-        `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Admin password marchadaniki code:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Idi 10 nimishalu pani chestundi. Evariki cheppakandi.</p><p style="color:#667">Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.</p></div>`
+        `<div style="font-family:sans-serif;max-width:420px;color:#002119"><p>Admin password marchadaniki code:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Idi 10 nimishalu pani chestundi. Evariki cheppakandi.</p><p style="color:#667">Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.</p></div>`
       );
       return json({ ok: true });
     }

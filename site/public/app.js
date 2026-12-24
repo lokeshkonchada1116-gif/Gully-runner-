@@ -6,12 +6,21 @@ let C = { examples: [], seasons: [], me: null }, L = "te", T;
 try { C.site = JSON.parse(localStorage.site); } catch {}
 try { if (localStorage.lang === "en") L = "en"; } catch {}
 const sheet = $("#sheet"), play = $("#play");
+let canInstall = null;   // the browser's own "add to phone" question, once it offers one
+addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); canInstall = e; if (T) $("#inst").hidden = !T.inst; });
+addEventListener("appinstalled", () => { canInstall = null; $("#inst").hidden = true; });
+$("#inst").onclick = async () => { const e = canInstall; if (!e) return; canInstall = null; $("#inst").hidden = true; e.prompt(); };
+// The five steps of making a video.
+function stage(n) { $(".short").dataset.stage = n; $(".stages").style.setProperty("--at", n); $$("[data-s]").forEach((x) => x.setAttribute("aria-pressed", +x.dataset.s === n)); $("#say").textContent = T["m" + n]; window.SCENE?.set(n); }
 function words() {
   const mine = C.site?.words?.[L] || {}, all = { ...window.TEXT[L], ...mine };
   if (C.upi) for (const k of ["w1p", "w2", "w2p", "a3", "emailHint", "helpP", "terms", "privacy"]) if (!mine[k]) all[k] = all[k + "U"];   // paying by UPI works differently
   T = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, (window.TEXT[L][k] || "").includes("{0}") ? (x) => (v === "-" ? "" : v.replaceAll("{0}", x)) : v === "-" ? "" : v]));   // {0} becomes the price, email or number
   document.documentElement.lang = L;
   $$("[data-t]").forEach((e) => { const v = T[e.dataset.t], off = !v; e.textContent = v; if (e.id !== "testbar") (e.tagName === "SUMMARY" ? e.parentElement : e).hidden = off; });
+  $$("[data-dir2]").forEach((b) => b.setAttribute("aria-label", b.dataset.dir2 > 0 ? T.next : T.prev));
+  stage(+$(".short").dataset.stage);
+  $("#inst").hidden = !canInstall;
   $$("[data-dir]").forEach((b) => b.setAttribute("aria-label", b.dataset.dir > 0 ? T.next : T.prev));
 }
 $("#lang").onclick = () => { L = L === "te" ? "en" : "te"; try { localStorage.lang = L; } catch {} words(); draw(); };
@@ -38,6 +47,8 @@ const price = (v) => `<div class="price"><span class="now">${rs(v.price)}</span>
 const buyBtn = (s) => `<button class="go" data-buy="${s.id}" ${s.owned || C.ready ? "" : "disabled"}>${s.owned ? T.see : C.ready ? T.buy(rs(s.price)) : T.soon}</button>`;
 const cover = (v) => (v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/oardefault.jpg" data-alt="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="" loading="lazy">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : "");
 document.addEventListener("error", (e) => { const i = e.target; if (i.dataset?.alt) { i.src = i.dataset.alt; delete i.dataset.alt; } }, true);
+// How far this phone has played a lesson, 0 to 1; 0 when barely begun or finished.
+const seenTo = (v) => { try { const t = +localStorage["at-" + v.id]; return t > 15 && t < v.duration - 15 ? t / v.duration : 0; } catch { return 0; } };
 const shown = new Set();
 function draw() {
   $("#acct").textContent = C.me ? T.account : T.login;
@@ -46,7 +57,8 @@ function draw() {
   $("#links").innerHTML = $("#flinks").innerHTML = w.links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.label)}</a>`).join("");
   window.THEME(w.colors);
   const b = w.banner, bt = (L === "en" && b.en) || b.te || b.en;
-  $("#offer").innerHTML = b.on && bt ? (b.url ? `<a class="offer" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${esc(bt)}</a>` : `<p class="offer">${esc(bt)}</p>`) : "";
+  const own = b.url && b.url.replace(/\/$/, "") === location.origin;   // the site's own address: open the season on sale instead of reloading
+  $("#offer").innerHTML = b.on && bt ? (own ? `<a class="offer" href="#seasons">${esc(bt)}</a>` : b.url ? `<a class="offer" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${esc(bt)}</a>` : `<p class="offer">${esc(bt)}</p>`) : "";
   $("#wa").innerHTML = w.wa && T.wa ? `<a class="wa" href="https://wa.me/${esc(w.wa)}" target="_blank" rel="noopener">${esc(T.wa)}</a>` : "";
   $$(".own-s").forEach((e) => e.remove());
   for (const p of w.parts) {
@@ -58,13 +70,13 @@ function draw() {
     }
     e.hidden = !p.on; $("#main").append(e);
   }
-  const make = $(".make"), hv = $(".make video");
-  make.classList.toggle("own", !!w.hero);
-  if (w.hero && hv?.dataset.id !== w.hero.id) { hv?.remove(); $(".short").insertAdjacentHTML("beforeend", `<video data-id="${w.hero.id}" src="/api/stream/${w.hero.id}" ${w.hero.thumb ? `poster="${esc(w.hero.thumb)}"` : ""} autoplay muted loop playsinline></video>`); $(".make video").muted = true; } else if (!w.hero) hv?.remove();
+  const ring = w.hero ? [{ ...w.hero, live: true }, ...C.examples.filter((v) => v.id !== w.hero.id)] : C.examples;
+  $("#ring").hidden = !ring.length; $("#tip").hidden = !ring.length || !T.drag;
+  window.RING(ring.slice(0, 12), (v) => (v.live && !v.yt && !v.ig ? `<video src="/api/stream/${v.id}" ${v.thumb ? `poster="${esc(v.thumb)}"` : ""} autoplay muted loop playsinline></video>` : cover(v)), esc);
   const first = C.seasons.find((s) => !s.owned) || C.seasons[0];
   // Offer photo: opens its link, or the season on sale when it has none.
-  if ($("#offimg")) $("#offimg").innerHTML = b.on && b.img ? ((i) => b.url && b.url.replace(/\/$/, "") !== location.origin ? `<a class="offimg" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${i}</a>` : first ? `<button class="offimg" data-buy="${first.id}">${i}</button>` : `<div class="offimg">${i}</div>`)(`<img src="${esc(b.img)}" alt="${esc(bt || first?.title || w.name)}">`) : "";
-  $("#deal").innerHTML = first ? `<p class="for">${esc(first.title)}</p>${first.owned ? `<p class="have">${T.have}</p>` : price(first) + till(first)}<p>${T.once}</p>${buyBtn(first)}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
+  if ($("#offimg")) $("#offimg").innerHTML = b.on && b.img ? ((i) => b.url && !own ? `<a class="offimg" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${i}</a>` : first ? `<button class="offimg" data-buy="${first.id}">${i}</button>` : `<div class="offimg">${i}</div>`)(`<img src="${esc(b.img)}" alt="${esc(bt || first?.title || w.name)}">`) : "";
+  $("#deal").innerHTML = first ? `<p class="for">${esc(first.title)}</p>${first.owned ? `<p class="have">${T.have}</p>` : price(first)}${buyBtn(first)}<p>${T.once}</p>${first.owned ? "" : till(first)}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
   $("#dock").innerHTML = first && !first.owned ? `<b>${esc(first.title)}</b>${buyBtn(first).replace(/>[^<]*</, `>${C.ready ? T.pay(rs(first.price)) : T.soon}<`)}` : ""; $("#dock").hidden = !first || first.owned;
   $("#nav").hidden = C.examples.length < 3;
   $("#ex").innerHTML = C.examples.length ? `<div class="reel">${C.examples.map((v) => `<button data-v="${v.id}">${cover(v)}<span>${esc(v.title)}</span></button>`).join("")}</div>` : `<button class="pic" id="ytb"><span>${T.exBtn}</span></button>`;
@@ -73,18 +85,25 @@ function draw() {
   if (first && !shown.size) shown.add(first.id);
   $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + till(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? "" : buyBtn(s)}</div>
     <details ${s.owned || shown.has(s.id) ? "open" : ""} data-id="${s.id}"><summary>${T.count(s.lessons.length)}</summary><ol class="less">${s.lessons.map((v, i) => {
-      const t = `<span class="n">${i + 1}</span><span><b>${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}</span>`;
-      return `<li>${s.owned || v.free ? `<button data-v="${v.id}">${t}<em class="play">${s.owned ? T.watch : T.free}</em></button>` : `<button data-buy="${s.id}">${t}<em>${v.duration ? time(v.duration) : T.locked}</em></button>`}</li>`;
+      const can = s.owned || v.free, at = can ? seenTo(v) : 0;
+      const t = `<span class="tn">${cover(v) || `<b>${i + 1}</b>`}${v.duration ? `<i>${time(v.duration)}</i>` : ""}${at ? `<u style="width:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em></span>`;
+      return `<li><button data-${can ? "v" : "buy"}="${can ? v.id : s.id}">${t}</button></li>`;
     }).join("")}</ol></details></article>`).join("") || `<p class="big">${T.none}</p>`;
   $$("#se details").forEach((d) => (d.ontoggle = () => shown[d.open ? "add" : "delete"](d.dataset.id)));
 }
+// Walks through the steps once, the first time they come into view; a tap takes over.
+let tour = matchMedia("(prefers-reduced-motion:reduce)").matches ? 9 : 0;
+const showSteps = new IntersectionObserver(([e], me) => {
+  if (!e.isIntersecting) return; me.disconnect();
+  const next = () => { if (tour > 4) return; stage(tour++); setTimeout(next, 1900); }; next();
+}, { threshold: 0.6 });
 const season = (id) => C.seasons.find((s) => s.id === id);
 const goTo = (id) => { shown.add(id); const e = document.getElementById("s-" + id); if (e) { $("details", e).open = true; e.scrollIntoView(); } };
 document.addEventListener("click", (e) => {
   const v = e.target.closest("[data-v]"), b = e.target.closest("[data-buy]"), s = e.target.closest("[data-s]"), d = e.target.closest("[data-dir]");
   if (v) watch([...C.examples, ...C.seasons.flatMap((x) => x.lessons)].find((x) => x.id === v.dataset.v));
   if (b) season(b.dataset.buy).owned ? goTo(b.dataset.buy) : offer(b.dataset.buy);
-  if (s) { const n = +s.dataset.s; $(".short").dataset.stage = n; $$("[data-s]").forEach((x) => x.setAttribute("aria-pressed", x === s)); window.SCENE?.set(n); }
+  if (s) { tour = 9; stage(+s.dataset.s); }
   if (d) { const r = $(".reel"); r.scrollBy({ left: d.dataset.dir * r.clientWidth * 0.8, behavior: "smooth" }); }
   if (e.target.closest(".x")) e.target.closest("dialog").close();
   if (e.target === sheet) sheet.close();
@@ -286,7 +305,7 @@ function watch(v) {
   spot(); el.ontimeupdate = spot;
   el.onerror = () => { $(".err", play).textContent = T.fail; };
 }
-play.addEventListener("close", () => { if (play.open) return; const v = $("video", play); if (v) { v.pause(); v.removeAttribute("src"); v.load(); } play.innerHTML = ""; });
+play.addEventListener("close", () => { if (play.open) return; const v = $("video", play); if (v) { v.pause(); v.removeAttribute("src"); v.load(); draw(); } play.innerHTML = ""; });
 
 /* ---------- policy pages: each has its own address, such as /#terms ---------- */
 function page() {
@@ -295,4 +314,4 @@ function page() {
   show(`<h2 id="sheetT">${T["p" + k[0].toUpperCase() + k.slice(1)]}</h2><p class="pre">${esc(text)}</p>${k === "contact" && C.support ? `<a class="go" href="mailto:${esc(C.support)}">${esc(C.support)}</a>` : ""}`);
 }
 addEventListener("hashchange", () => { opened(); page(); });
-words(); if (C.site?.colors) window.THEME(C.site.colors); load().then(async () => { if (await opened()) return; page(); const w = waiting(); if (w?.sent && !sheet.open) upiCheck(w); });
+words(); if (C.site?.colors) window.THEME(C.site.colors); load().then(async () => { showSteps.observe($(".view")); if (await opened()) return; page(); const w = waiting(); if (w?.sent && !sheet.open) upiCheck(w); });

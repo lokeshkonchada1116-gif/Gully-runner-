@@ -2,31 +2,34 @@
 <html lang="te"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LOKI EXPLAINS - 3D videos చేయడం నేర్చుకోండి</title>
 <meta name="description" content="LOKI EXPLAINS లాంటి 3D science videos ఎలా చేయాలో నేర్చుకోండి. Season కి ఒకసారి కడితే అన్ని videos open.">
-<meta name="theme-color" content="#1a41dc"><meta property="og:title" content="ఇలాంటి 3D videos మీరూ చేయండి - LOKI EXPLAINS"><meta property="og:image" content="/short.jpg">
-<link rel="icon" href="logo.jpg"><link rel="preload" href="fonts/anek-telugu-telugu-wght-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="style.css"></head>
+<meta name="theme-color" content="#00664f"><meta property="og:title" content="ఇలాంటి 3D videos మీరూ చేయండి - LOKI EXPLAINS"><meta property="og:image" content="/short.jpg">
+<link rel="icon" href="logo.jpg"><link rel="preload" href="fonts/anek-telugu-telugu-wght-normal.woff2" as="font" type="font/woff2" crossorigin><link rel="preload" href="fonts/ramabhadra-telugu.woff2" as="font" type="font/woff2" crossorigin><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><link rel="stylesheet" href="style.css"></head>
 <body>
 <div class="testbar" id="testbar" data-t="test" hidden></div>
 <div id="offer"></div>
 <header class="top"><div class="wrap bar"><img id="logo" src="logo.jpg" alt="" width="44" height="44"><b id="name">LOKI EXPLAINS</b><button id="lang" data-t="lang"></button><button id="acct"></button></div>
-<div class="wrap" id="offimg"></div>
-<div class="wrap hero"><h1 data-t="h1">ఇలాంటి 3D videos మీరూ చేయండి</h1>
-<div class="make"><div class="short" data-stage="4"><canvas id="gl" aria-hidden="true"></canvas><p class="cap" data-t="cap"></p><p class="script" data-t="script"></p></div>
-<div class="stages" role="group"><button data-s="0" data-t="s0"></button><button data-s="1" data-t="s1"></button><button data-s="2" data-t="s2"></button><button data-s="3" data-t="s3"></button><button data-s="4" data-t="s4" aria-pressed="true"></button></div></div>
-<div class="deal" id="deal"></div></div></header>
+<div class="wrap"><h1 data-t="h1">ఇలాంటి 3D videos మీరూ చేయండి</h1></div>
+<div class="ring" id="ring" hidden><div class="drum" id="drum"></div><button class="turn" data-spin="1" data-dir2="-1">&lsaquo;</button><button class="turn" data-spin="-1" data-dir2="1">&rsaquo;</button></div>
+<p class="wrap tip" id="tip" data-t="drag" hidden></p>
+<div class="wrap"><div class="deal" id="deal"></div></div></header>
 <main class="paper" id="main">
+<div class="wrap" id="offimg"></div>
+<section class="wrap" id="making"><h2 data-t="mkH"></h2><p data-t="mkP" class="lead"></p>
+<div class="desk"><div class="view"><div class="short" data-stage="4"><canvas id="gl" aria-hidden="true"></canvas><p class="cap" data-t="cap"></p><p class="script" data-t="script"></p></div></div>
+<div class="tl"><div class="stages" role="group" style="--at:4"><button data-s="0" data-t="s0"></button><button data-s="1" data-t="s1"></button><button data-s="2" data-t="s2"></button><button data-s="3" data-t="s3"></button><button data-s="4" data-t="s4" aria-pressed="true"></button></div><p class="say" id="say" aria-live="polite"></p></div></div></section>
 <section class="wrap" id="examples"><div class="hd"><div><h2 data-t="exH"></h2><p data-t="exP"></p></div><div class="nav" id="nav" hidden><button data-dir="-1">&lsaquo;</button><button data-dir="1">&rsaquo;</button></div></div><div id="ex"></div>
 <p class="out" id="links"></p></section>
 <section class="wrap" id="seasons"><h2 data-t="seH"></h2><p data-t="seP" id="sep"></p><div id="se" aria-live="polite"></div></section>
 <div class="band" id="how"><section class="wrap"><h2 data-t="howH"></h2><ol class="steps">
-<li><svg viewBox="0 0 46 46" aria-hidden="true"><path style="fill:var(--blue)" d="M8 4 41 9 38 42 4 37z"/><path style="fill:var(--gold)" d="M15 13h17v4h-5c1 1 1 2 1 3h4v4h-4c-1 4-4 5-7 5l8 8h-6l-8-8v-4h4c3 0 4-1 5-2h-9v-4h9c-1-1-2-2-4-2h-5z"/></svg><div><b data-t="w1"></b><span data-t="w1p"></span></div></li>
-<li><svg viewBox="0 0 46 46" aria-hidden="true"><path style="fill:var(--blue)" d="M5 8 40 4 42 39 7 42z"/><path style="fill:var(--gold)" d="M11 14h25v19H11z"/><path fill="none" style="stroke:var(--on)" stroke-width="3" d="m12 15 11.500 10L35 15"/></svg><div><b data-t="w2"></b><span data-t="w2p"></span></div></li>
-<li><svg viewBox="0 0 46 46" aria-hidden="true"><path style="fill:var(--blue)" d="M4 10 38 4 42 36 9 42z"/><path style="fill:var(--gold)" d="m17 13 17 10-17 10z"/></svg><div><b data-t="w3"></b><span data-t="w3p"></span></div></li></ol></section></div>
+<li><div><b data-t="w1"></b><span data-t="w1p"></span></div></li>
+<li><div><b data-t="w2"></b><span data-t="w2p"></span></div></li>
+<li><div><b data-t="w3"></b><span data-t="w3p"></span></div></li></ol></section></div>
 <section class="wrap faq" id="faq"><h2 data-t="qH"></h2>
 <details><summary data-t="q1"></summary><p data-t="a1"></p></details><details><summary data-t="q2"></summary><p data-t="a2"></p></details><details><summary data-t="q3"></summary><p data-t="a3"></p></details><details><summary data-t="q4"></summary><p data-t="a4"></p></details><details><summary data-t="q5"></summary><p data-t="a5"></p></details></section>
 </main>
-<footer><div class="wrap"><a href="#about" data-t="pAbout"></a><a href="#terms" data-t="pTerms"></a><a href="#privacy" data-t="pPrivacy"></a><a href="#refund" data-t="pRefund"></a><a href="#contact" data-t="pContact"></a><span id="flinks"></span></div></footer>
+<footer><div class="wrap"><a href="#about" data-t="pAbout"></a><a href="#terms" data-t="pTerms"></a><a href="#privacy" data-t="pPrivacy"></a><a href="#refund" data-t="pRefund"></a><a href="#contact" data-t="pContact"></a><span id="flinks"></span><button id="inst" data-t="inst" hidden></button></div></footer>
 <div class="dock" id="dock"></div><div id="wa"></div>
 <dialog id="sheet" aria-labelledby="sheetT"></dialog>
 <dialog id="play" aria-label="Video player"></dialog>
 <noscript>ఈ website కి JavaScript కావాలి.</noscript>
-<script src="text.js" defer></script><script src="theme.js" defer></script><script src="app.js" defer></script><script src="scene.js" defer></script></body></html>
+<script src="text.js" defer></script><script src="theme.js" defer></script><script src="ring.js" defer></script><script src="app.js" defer></script><script src="scene.js" defer></script></body></html>

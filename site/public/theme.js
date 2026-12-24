@@ -6,6 +6,6 @@ window.THEME = (c, el = document.documentElement) => {
   const con = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
   const until = (h, to, ok) => { for (let i = 0; i < 60 && !ok(h); i++) h = mix(h, to, 0.94); return h; };
   const blue = until(c.main, "#000000", (h) => con(h, "#ffffff") >= 6.2), ink = until(blue, "#000000", (h) => con(h, "#ffffff") >= 14.5), paper = until(c.bg, "#ffffff", (h) => con(h, blue) >= 4.7 && con(h, ink) >= 11);
-  const v = { "--blue": blue, "--deep": mix(blue, "#000000", 0.62), "--ink": ink, "--soft": mix(ink, "#ffffff", 0.74), "--paper": paper, "--rule": mix(blue, paper, 0.36), "--gold": c.btn, "--on": con(c.btn, ink) >= con(c.btn, "#ffffff") ? ink : "#ffffff" };
+  const v = { "--blue": blue, "--deep": mix(blue, "#000000", 0.62), "--lit": mix(blue, "#ffffff", 0.8), "--ink": ink, "--soft": mix(ink, "#ffffff", 0.74), "--paper": paper, "--rule": mix(blue, paper, 0.36), "--gold": c.btn, "--on": con(c.btn, ink) >= con(c.btn, "#ffffff") ? ink : "#ffffff" };
   for (const k in v) el.style.setProperty(k, v[k]);
 };

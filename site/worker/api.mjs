@@ -112,7 +112,7 @@ const claims = async (email) => (await Promise.all((await db().list({ prefix: "c
 const claimKey = (o) => `claim/${eh(o.email)}/${o.id}`;
 const WAIT = "మీ payment వివరాలు అందాయి. చూసి confirm చేయగానే email వస్తుంది. మళ్లీ కట్టకండి.";
 const h = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-const letter = (lines, btn, url, after = "") => `<div style="font-family:sans-serif;max-width:440px;color:#0b1550;font-size:16px;line-height:1.5">${lines.map((l) => `<p>${h(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${h(url)}" style="background:#ffc21a;color:#0b1550;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:8px;display:inline-block">${h(btn)}</a></p>${after ? `<p style="color:#667;font-size:14px">${h(after)}</p>` : ""}</div>`;
+const letter = (lines, btn, url, after = "") => `<div style="font-family:sans-serif;max-width:440px;color:#002119;font-size:16px;line-height:1.5">${lines.map((l) => `<p>${h(l)}</p>`).join("")}<p style="margin:20px 0"><a href="${h(url)}" style="background:#ff7a45;color:#002119;font-weight:700;text-decoration:none;padding:14px 22px;border-radius:8px;display:inline-block">${h(btn)}</a></p>${after ? `<p style="color:#667;font-size:14px">${h(after)}</p>` : ""}</div>`;
 function mailer(s) {
   if (!s.gmail || !s.gmailPass) throw new Fail(503, "mail", "OTP email ఇంకా set చేయలేదు.");
   const opt = env("TEST_SMTP_PORT")
@@ -147,7 +147,7 @@ async function sendOtp(email, ip) {
   await db().setJSON("otp/" + eh(email), { h: await mac("otp" + n + code), n, x: Date.now() + 10 * 60e3 });
   await sendMail(s, email, `${code} - ${s.name || "LOKI EXPLAINS"} OTP`,
     `మీ OTP: ${code}\n\nఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.\nమీరు అడగకపోతే ఈ email ని వదిలేయండి.`,
-    `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Login కి మీ OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>ఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.</p><p style="color:#667">మీరు అడగకపోతే ఈ email ని వదిలేయండి.</p></div>`);
+    `<div style="font-family:sans-serif;max-width:420px;color:#002119"><p>Login కి మీ OTP / Your login OTP:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>ఇది 10 నిమిషాలు పనిచేస్తుంది. దీన్ని ఎవరికీ చెప్పకండి.</p><p style="color:#667">మీరు అడగకపోతే ఈ email ని వదిలేయండి.</p></div>`);
 }
 
 /* ---------- purchases ---------- */
@@ -216,7 +216,7 @@ async function seed() {
 const seasons = () => list("season/"), videos = () => list("video/");
 const ready = (v) => v.live && !!(v.file || v.yt || v.ig);
 const look = (s) => ({ name: s.name || "LOKI EXPLAINS", logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg", links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
-  colors: s.colors || { main: "#1a41dc", btn: "#ffc21a", bg: "#eef2ff" }, banner: { on: false, te: "", en: "", url: "", ...s.banner, img: s.banner?.photo ? `/api/thumb/${s.banner.photo}` : "" }, wa: s.wa || "",
+  colors: !s.colors || (s.colors.main === "#1a41dc" && s.colors.btn === "#ffc21a" && s.colors.bg === "#eef2ff") ? { main: "#00664f", btn: "#ff7a45", bg: "#e6f4ec" } : s.colors, banner: { on: false, te: "", en: "", url: "", ...s.banner, img: s.banner?.photo ? `/api/thumb/${s.banner.photo}` : "" }, wa: s.wa || "",
   parts: (s.parts || PARTS.map((id) => ({ id, on: true }))).map((p) => (p.photo ? { ...p, img: `/api/thumb/${p.photo}` } : p)) });
 const pub = (v) => ({ id: v.id, title: v.title, desc: v.desc, duration: v.duration, free: !!v.free, yt: v.yt || "", ig: v.ig || "", thumb: v.thumb ? `/api/thumb/${v.thumb}` : null });
 const nextPos = (a) => Math.max(-1, ...a.map((x) => x.pos)) + 1;
@@ -448,7 +448,7 @@ async function publicPost(path, req, ip) {
       await db().setJSON("aotp", { h: await mac("aotp" + n + code), n, x: Date.now() + 10 * 60e3 });
       await sendMail(s, s.gmail, `${code} - Admin password code`,
         `Admin password marchadaniki code: ${code}\n\nIdi 10 nimishalu pani chestundi. Evariki cheppakandi.\nMeeru adagakapothe ee email ni vadileyandi, mee password maaradu.`,
-        `<div style="font-family:sans-serif;max-width:420px;color:#0b1550"><p>Admin password marchadaniki code:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Idi 10 nimishalu pani chestundi. Evariki cheppakandi.</p><p style="color:#667">Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.</p></div>`);
+        `<div style="font-family:sans-serif;max-width:420px;color:#002119"><p>Admin password marchadaniki code:</p><p style="font-size:34px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Idi 10 nimishalu pani chestundi. Evariki cheppakandi.</p><p style="color:#667">Meeru adagakapothe ee email ni vadileyandi, mee password maaradu.</p></div>`);
       return json({ ok: true });
     }
     case "admin/reset": {

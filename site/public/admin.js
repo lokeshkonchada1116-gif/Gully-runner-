@@ -168,7 +168,7 @@ const refresh = async () => { D = await api("admin/data"); };
 
 /* ---------- colours ---------- */
 function editColors() {
-  const P = [["Neelam, bangaram", "#1a41dc", "#ffc21a", "#eef2ff"], ["Akupacha, nimma", "#0b6b46", "#d9f24b", "#eefaf2"], ["Oodha, pink", "#5a2bd0", "#ff8fc0", "#f5f0ff"], ["Erupu, pasupu", "#b3202e", "#ffd23c", "#fff3f0"], ["Nalupu, orange", "#1c1f2b", "#ff9a3c", "#f3f4f7"], ["Samudram, teal", "#0a5f7a", "#5fe0cf", "#ebf8fa"]], c = { ...D.site.colors };
+  const P = [["Akupacha, narinja (kotha)", "#00664f", "#ff7a45", "#e6f4ec"], ["Neelam, bangaram", "#1b42dc", "#ffc21a", "#eef2ff"], ["Akupacha, nimma", "#0b6b46", "#d9f24b", "#eefaf2"], ["Oodha, pink", "#5a2bd0", "#ff8fc0", "#f5f0ff"], ["Erupu, pasupu", "#b3202e", "#ffd23c", "#fff3f0"], ["Nalupu, orange", "#1c1f2b", "#ff9a3c", "#f3f4f7"], ["Samudram, teal", "#0a5f7a", "#5fe0cf", "#ebf8fa"]], c = { ...D.site.colors };
   page("Rangulu", `<p>Okati enchukondi, leda mee sontha rangulu pettandi. Aksharalu chadavadaniki kashtam ayite, avi kasta mudurutayi.</p><div class="sws">${P.map(([n, a, b, g], i) => `<button data-p="${i}"><i style="background:linear-gradient(90deg,${a} 55%,${b} 55% 80%,${g} 80%)"></i>${n}</button>`).join("")}</div><form>
    <div class="cols3"><label>Main rangu<input type="color" name="main"></label><label>Button rangu<input type="color" name="btn"></label><label>Background<input type="color" name="bg"></label></div>
    <div class="pv" id="pv"><div class="pvt"><b>${esc(D.site.name)}</b><span class="now">₹299</span><span class="go">Button ila untundi</span></div><div class="pvb"><h3>Heading</h3><p>Text ila kanipistundi. <a>Link ila untundi</a></p></div></div>
