@@ -4,14 +4,14 @@ var __name = (target, value) => __defProp(target, "name", { value, configurable:
 // server.js
 import { DurableObject } from "cloudflare:workers";
 import APP from "./67bca046db3048b9f7994c28eba2c77b712a16ca-app.html";
-import TTS from "./fe29dd2df2c525cec077ce917b4fafc702ab2191-tts.txt";
+import TTS from "./0d3a5c7ed3b039edf4b13c4e6e8184cd0d3c63b7-tts.txt";
 var DAY = 864e5;
 var enc = new TextEncoder();
 var hex = /* @__PURE__ */ __name((b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join(""), "hex");
 var rnd = /* @__PURE__ */ __name((n) => hex(crypto.getRandomValues(new Uint8Array(n))), "rnd");
 var sha = /* @__PURE__ */ __name(async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s))), "sha");
 var pw = /* @__PURE__ */ __name(async (p, salt) => hex(await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: 1e5 }, await crypto.subtle.importKey("raw", enc.encode(p), "PBKDF2", false, ["deriveBits"]), 256)), "pw");
-var CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'self' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://huggingface.co https://*.huggingface.co https://*.hf.co; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src blob:; worker-src 'self' https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
+var CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net; connect-src 'self' blob: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; media-src blob:; worker-src 'self' https://cdn.jsdelivr.net; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 var sec = /* @__PURE__ */ __name((t) => ({ "content-type": t, "content-security-policy": CSP, "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin", "cache-control": "no-cache" }), "sec");
 var J = /* @__PURE__ */ __name((o, s = 200, h = {}) => new Response(JSON.stringify(o), { status: s, headers: { "content-type": "application/json", "cache-control": "no-store", ...h } }), "J");
 var Err = class extends Error {
@@ -325,6 +325,17 @@ var server_default = {
         if (+req.headers.get("content-length") > 6e4) return J({ error: "\u0C1F\u0C46\u0C15\u0C4D\u0C38\u0C4D\u0C1F\u0C4D \u0C1A\u0C3E\u0C32\u0C3E \u0C2A\u0C46\u0C26\u0C4D\u0C26\u0C26\u0C3F" }, 413);
       }
       return env.VOICE.get(env.VOICE.idFromName("main")).fetch(req);
+    }
+    const m = /^\/v\/((?:te|en|es|fr|de)\/([a-z]{2}_[A-Z]{2})\/([a-z]+)\/(low|medium)\/\2-\3-\4\.onnx(?:\.json)?)$/.exec(p);
+    if (m && OPEN.includes(m[3])) {
+      const r = await fetch("https://huggingface.co/rhasspy/piper-voices/resolve/main/" + m[1], { cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": 2592e3, "300-599": 0 } } });
+      if (!r.ok) {
+        console.error("voice", r.status, m[1]);
+        return new Response("voice " + r.status, { status: 502 });
+      }
+      const h = new Headers({ "content-type": "application/octet-stream", "cache-control": "public, max-age=2592000" }), n = r.headers.get("content-length");
+      if (n) h.set("content-length", n);
+      return new Response(r.body, { headers: h });
     }
     if (p === "/tts.js") return new Response(TTS, { headers: sec("text/javascript;charset=utf-8") });
     if (p === "/") return new Response(APP, { headers: sec("text/html;charset=utf-8") });
