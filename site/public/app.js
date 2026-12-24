@@ -205,11 +205,21 @@ const loadQr = () => (qrJs ||= new Promise((ok) => { const s = document.createEl
 async function upiPay(o) {
   const url = `upi://pay?pa=${encodeURIComponent(o.upi.id).replace("%40", "@")}&pn=${encodeURIComponent(o.upi.name)}&am=${o.amount}.00&cu=INR&tn=${encodeURIComponent(o.title.replace(/[^\w ]/g, "").trim().slice(0, 40) || "Season")}`;
   // No upi:// button here: UPI apps decline links from web pages to a personal UPI ID. Copying the ID or scanning works.
-  await loadQr(); let qr = "";
-  try { const q = window.qrcode(0, "M"); q.addData(url); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 12, scalable: true }); } catch {}
-  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2><p class="pre">${esc(T.uSteps(rs(o.amount)))}</p><p>${T.uId}<br><b style="font-size:21px;user-select:all">${esc(o.upi.id)}</b><br><small>${esc(o.upi.name)}</small></p><button class="go" id="uc" type="button">${T.uCopy}</button>${qr ? `<p class="hint">${T.uQr}</p><div role="img" aria-label="UPI QR" style="width:220px;max-width:100%;justify-self:center;background:#fff;border-radius:8px;overflow:hidden">${qr}</div>` : ""}
+  // The QR carries the amount, a copied UPI ID cannot; saved as a photo it also works for someone with only this phone.
+  await Promise.all([loadQr(), document.fonts?.load("800 60px Anek", "₹49 A").catch(() => {})]); let qr = "";
+  try {
+    const q = window.qrcode(0, "M"); q.addData(url); q.make();
+    const n = q.getModuleCount(), k = Math.floor(600 / n), w = n * k, c = document.createElement("canvas"), x = c.getContext("2d"), m = k * 4;
+    c.width = w + m * 2; c.height = w + m * 2 + 150; x.fillStyle = "#fff"; x.fillRect(0, 0, c.width, c.height); x.fillStyle = "#000";
+    for (let i = 0; i < n; i++) for (let y = 0; y < n; y++) if (q.isDark(i, y)) x.fillRect(m + y * k, 130 + m + i * k, k, k);
+    x.textAlign = "center"; x.font = "800 64px Anek, sans-serif"; x.fillText(rs(o.amount), c.width / 2, 88); x.font = "700 32px Anek, sans-serif"; x.fillText(o.upi.name, c.width / 2, 138, c.width - 40);
+    qr = c.toDataURL("image/png");
+  } catch {}
+  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${qr ? `<p class="pre">${esc(T.uSteps(rs(o.amount)))}</p><img class="qr" id="qr" src="${qr}" alt="UPI QR ${rs(o.amount)}"><a class="go" id="qs" href="${qr}" download="LOKI-EXPLAINS-${o.amount}.png">${T.uSave}</a><p class="hint">${T.uQr}</p>` : ""}
+    <div class="cf"><p><b>${T.uAlt}</b></p><p>${esc(T.uAltP(rs(o.amount)))}</p><b id="ui" style="user-select:all">${esc(o.upi.id)}</b><small>${esc(o.upi.name)}</small><button class="lnk" id="uc" type="button">${T.uCopy}</button></div>
     <form><h3>${T.uDone}</h3><label>${T.uUtr}<small>${T.uUtrP}</small><input name="utr" inputmode="numeric" autocomplete="off" maxlength="16" required></label><p class="hint">${esc(T.uTo(o.email))}</p>${ERR}<button class="go">${T.uSend}</button></form>`);
-  $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("p b", sheet)); } };
+  if ($("#qs")) $("#qs").addEventListener("click", (e) => { const l = e.currentTarget; setTimeout(() => (l.textContent = T.uSaved), 400); });
+  $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("#ui")); } };
   let seen = 0;
   onForm(async (d) => {
     if (!/^\d{12}$/.test(d.utr.replace(/[\s-]/g, ""))) throw new Error(T.err_utr);
