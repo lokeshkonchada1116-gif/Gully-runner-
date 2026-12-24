@@ -44,7 +44,8 @@ async function load() {
 const off = (v) => Math.floor((1 - v.price / v.mrp) * 100) || 1;
 const till = (v) => (v.ends ? `<p class="till">${esc(T.ends(new Date(v.ends + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })))}</p>` : "");
 const dayOf = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const valid = (s) => (s.owned ? (s.until ? `<p>${esc(T.until(dayOf(s.until)))}</p>` : "") : `${s.until ? `<p class="err">${esc(T.ran(dayOf(s.until)))}</p>` : ""}${s.months ? `<p class="till">${esc(T.valid(s.months))}</p>` : ""}`);
+// Before buying, the length is stated once, in the payment sheet; afterwards the end date shows everywhere.
+const valid = (s, paying) => (s.owned ? (s.until ? `<p>${esc(T.until(dayOf(s.until)))}</p>` : "") : `${s.until ? `<p class="err">${esc(T.ran(dayOf(s.until)))}</p>` : ""}${paying && s.months ? `<p>${esc(T.valid(s.months))}</p>` : ""}`);
 const price = (v) => `<div class="price"><span class="now">${rs(v.price)}</span>${v.mrp > v.price ? `<s class="was" aria-label="${T.was(rs(v.mrp))}">${rs(v.mrp)}</s><span class="off">${T.off(off(v))}</span>` : ""}</div>`;
 const buyBtn = (s) => `<button class="go" data-buy="${s.id}" ${s.owned || C.ready ? "" : "disabled"}>${s.owned ? T.see : C.ready ? T.buy(rs(s.price)) : T.soon}</button>`;
 const cover = (v) => (v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/oardefault.jpg" data-alt="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="" loading="lazy">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : "");
@@ -144,7 +145,7 @@ const mailBox = (v = "") => `<label>${T.email}<small>${T.emailHint}</small><inpu
 function offer(id) {
   const w = waiting(); if (w?.season === id && w.sent && C.upi) return upiWait(w);
   const s = season(id); let code = "";
-  show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${valid(s)}${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
+  show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${valid(s, true)}${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
   if ($("#had")) $("#had").onclick = () => login();
   if (!C.ready) return;
   // A wrong address gets neither the link nor the OTP, so it is read back once before paying.
