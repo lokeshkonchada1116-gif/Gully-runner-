@@ -593,6 +593,18 @@ async function publicPost(path, req, ip) {
       }
       return json({ state: "wait" });
     }
+    case "review": {
+      const m = await me(req);
+      if (!m) throw new Fail(401, "login", "\u0C2E\u0C41\u0C02\u0C26\u0C41 login \u0C05\u0C35\u0C4D\u0C35\u0C02\u0C21\u0C3F.");
+      const st = await settings(), rec = HEX.test(b.season) && (await bought(m.email, st)).find((r) => r.season === b.season);
+      if (!rec || String(rec.order).startsWith("manual_")) throw new Fail(403, "nobuy", "\u0C08 season \u0C15\u0C4A\u0C28\u0C4D\u0C28\u0C35\u0C3E\u0C33\u0C4D\u0C32\u0C47 \u0C05\u0C2D\u0C3F\u0C2A\u0C4D\u0C30\u0C3E\u0C2F\u0C02 \u0C30\u0C3E\u0C2F\u0C17\u0C32\u0C30\u0C41.");
+      const stars = Number(b.stars), text = String(b.text || "").trim().slice(0, 400), name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5 || text.length < 5 || !name) throw new Fail(400, "review", "Stars, \u0C2A\u0C47\u0C30\u0C41, \u0C05\u0C2D\u0C3F\u0C2A\u0C4D\u0C30\u0C3E\u0C2F\u0C02 \u0C2E\u0C42\u0C21\u0C42 \u0C30\u0C3E\u0C2F\u0C02\u0C21\u0C3F.");
+      await limit("review", m.email, 10, DAY);
+      const id = `${b.season}-${eh(m.email)}`;
+      await db().setJSON("rev/" + id, { id, season: b.season, email: m.email, stars, text, name, at: Date.now(), ok: false });
+      return json({ ok: true });
+    }
     case "upi-status": {
       const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && await get("order/" + id);
       return json({ state: o ? o.state : "gone" });
@@ -1000,6 +1012,14 @@ async function adminPost(path, req, url) {
     await sendMail(s, x.email, m.subject, m.text, m.html);
     return json({ email: x.email });
   }
+  if (path === "admin/review") {
+    const r = /^[0-9a-f]{16}-[0-9a-f]{40}$/.test(b.id) && await get("rev/" + b.id);
+    if (!r) throw new Fail(404, "gone", "Ee review ippudu ledu. Page refresh cheyandi.");
+    if (b.del === true) await db().delete("rev/" + r.id);
+    else if (b.ok === true && b.at !== r.at) throw new Fail(409, "changed", "Customer ee review ni ippude marcharu. Page refresh chesi malli chadavandi.");
+    else await db().setJSON("rev/" + r.id, { ...r, ok: b.ok === true });
+    return json({ ok: true });
+  }
   if (path === "admin/claim") {
     const o = UPI_ID.test(b.id) && await get("order/" + b.id), chk = o && o.state === "chk", c = o && (chk ? o : await get(claimKey(o)));
     if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
@@ -1065,7 +1085,7 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
         return t ? new Response(t, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
       }
       if (path === "catalog") {
-        const [all, groups, s, who, words, cps] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/")]);
+        const [all, groups, s, who, words, cps, revs] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/"), list("rev/")]);
         const mine = who ? await bought(who.email, s) : [], own = mine.filter(alive).map((r) => r.season), end = /* @__PURE__ */ __name((id) => mine.find((r) => r.season === id)?.until || 0, "end"), shown = all.filter(ready);
         const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
         return json({
@@ -1073,6 +1093,8 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           examples: shown.filter((v) => v.season === EX).map(pub),
           seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
           coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))),
+          reviews: revs.filter((r) => r.ok).sort((x, y) => y.at - x.at).slice(0, 30).map(({ season, stars, text, name }) => ({ season, stars, text, name })),
+          mine: who ? Object.fromEntries(revs.filter((r) => r.email === who.email).map(({ season, stars, text, name }) => [season, { stars, text, name }])) : {},
           me: who && { email: who.email },
           ready: !!payBy(s),
           upi: payBy(s) === "upi",
@@ -1097,6 +1119,7 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })),
           partSize: PART,
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
+          reviews: (await list("rev/")).sort((x, y) => x.ok - y.ok || y.at - x.at).slice(0, 200),
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
           count: sales.filter((x) => !x.test && !x.manual).length,
           bank: { url: s.bankKey ? `${url.origin}/api/bank-sms/${s.bankKey}` : "", on: !!s.bankOn, ok: !!await get("bank-ok"), last: await get("bank-last") },
@@ -1138,10 +1161,37 @@ var Shop = class extends DurableObject {
     return api_default(req, { ip: req.headers.get("cf-connecting-ip") || "0" });
   }
 };
+var lastCatalog = "";
 var index_default = {
-  fetch(req, env2) {
-    if (!new URL(req.url).pathname.startsWith("/api/")) return env2.ASSETS.fetch(req);
-    return env2.SHOP.get(env2.SHOP.idFromName("main"), { locationHint: "apac" }).fetch(req);
+  async fetch(req, env2) {
+    const { pathname } = new URL(req.url);
+    if (!pathname.startsWith("/api/")) return env2.ASSETS.fetch(req);
+    const ask = /* @__PURE__ */ __name(() => env2.SHOP.get(env2.SHOP.idFromName("main"), { locationHint: "apac" }).fetch(req), "ask");
+    if (req.method !== "GET") return ask();
+    const plain = pathname === "/api/catalog" && !req.headers.get("cookie");
+    for (let i = 0; ; i++) {
+      let r, err;
+      try {
+        r = await ask();
+      } catch (e) {
+        err = e;
+      }
+      if (r && r.status < 500) {
+        if (plain) {
+          const t = await r.text();
+          lastCatalog = t;
+          return new Response(t, r);
+        }
+        return r;
+      }
+      if (i < 2) {
+        await new Promise((k) => setTimeout(k, 200 * (i + 1)));
+        continue;
+      }
+      console.error("shop unavailable", pathname, err?.message || r?.status);
+      if (plain && lastCatalog) return new Response(lastCatalog, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+      return r || new Response(JSON.stringify({ error: "Server \u0C15\u0C4A\u0C02\u0C1A\u0C46\u0C02 busy \u0C17\u0C3E \u0C09\u0C02\u0C26\u0C3F. \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.", code: "server" }), { status: 503, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "5" } });
+    }
   }
 };
 export {

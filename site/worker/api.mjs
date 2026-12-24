@@ -373,6 +373,17 @@ async function publicPost(path, req, ip) {
       } catch (e) { console.error("owner mail", e.message); }
       return json({ state: "wait" });
     }
+    case "review": {   // only someone who paid for the season; shows after the owner has read it
+      const m = await me(req); if (!m) throw new Fail(401, "login", "ముందు login అవ్వండి.");
+      const st = await settings(), rec = HEX.test(b.season) && (await bought(m.email, st)).find((r) => r.season === b.season);
+      if (!rec || String(rec.order).startsWith("manual_")) throw new Fail(403, "nobuy", "ఈ season కొన్నవాళ్లే అభిప్రాయం రాయగలరు.");
+      const stars = Number(b.stars), text = String(b.text || "").trim().slice(0, 400), name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 40);
+      if (!Number.isInteger(stars) || stars < 1 || stars > 5 || text.length < 5 || !name) throw new Fail(400, "review", "Stars, పేరు, అభిప్రాయం మూడూ రాయండి.");
+      await limit("review", m.email, 10, DAY);
+      const id = `${b.season}-${eh(m.email)}`;
+      await db().setJSON("rev/" + id, { id, season: b.season, email: m.email, stars, text, name, at: Date.now(), ok: false });
+      return json({ ok: true });
+    }
     case "upi-status": {
       const id = String(b.order || ""), o = /^upi_[0-9a-f]{16}$/.test(id) && (await get("order/" + id));
       return json({ state: o ? o.state : "gone" });
@@ -719,6 +730,14 @@ async function adminPost(path, req, url) {
     await sendMail(s, x.email, m.subject, m.text, m.html);
     return json({ email: x.email });
   }
+  if (path === "admin/review") {
+    const r = /^[0-9a-f]{16}-[0-9a-f]{40}$/.test(b.id) && (await get("rev/" + b.id));
+    if (!r) throw new Fail(404, "gone", "Ee review ippudu ledu. Page refresh cheyandi.");
+    if (b.del === true) await db().delete("rev/" + r.id);
+    else if (b.ok === true && b.at !== r.at) throw new Fail(409, "changed", "Customer ee review ni ippude marcharu. Page refresh chesi malli chadavandi.");
+    else await db().setJSON("rev/" + r.id, { ...r, ok: b.ok === true });
+    return json({ ok: true });
+  }
   if (path === "admin/claim") {   // the owner checked the bank: open the season and email a login button, or turn it down
     const o = UPI_ID.test(b.id) && (await get("order/" + b.id)), chk = o && o.state === "chk", c = o && (chk ? o : await get(claimKey(o)));
     if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
@@ -774,14 +793,15 @@ export default async (req, context) => {
         return t ? new Response(t, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
       }
       if (path === "catalog") {
-        const [all, groups, s, who, words, cps] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/")]);
+        const [all, groups, s, who, words, cps, revs] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/"), list("rev/")]);
         const mine = who ? await bought(who.email, s) : [], own = mine.filter(alive).map((r) => r.season), end = (id) => mine.find((r) => r.season === id)?.until || 0, shown = all.filter(ready);
         const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
         return json({
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
           seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
-          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
+          coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), reviews: revs.filter((r) => r.ok).sort((x, y) => y.at - x.at).slice(0, 30).map(({ season, stars, text, name }) => ({ season, stars, text, name })),
+          mine: who ? Object.fromEntries(revs.filter((r) => r.email === who.email).map(({ season, stars, text, name }) => [season, { stars, text, name }])) : {}, me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
         });
       }
       if (path === "admin/data") {
@@ -792,6 +812,7 @@ export default async (req, context) => {
         return json({
           admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
+          reviews: (await list("rev/")).sort((x, y) => x.ok - y.ok || y.at - x.at).slice(0, 200),
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
           bank: { url: s.bankKey ? `${url.origin}/api/bank-sms/${s.bankKey}` : "", on: !!s.bankOn, ok: !!(await get("bank-ok")), last: await get("bank-last") },
           checks: (await Promise.all((await db().list({ prefix: "chk/" })).blobs.slice(-200).map(async (x) => get("order/" + (await db().get(x.key)))))).filter((o) => o && o.state === "chk").sort((x, y) => y.paidAt - x.paidAt).slice(0, 50).map(({ id, email, amount, utr, paidAt }) => ({ id, email, amount, utr, at: paidAt })),
