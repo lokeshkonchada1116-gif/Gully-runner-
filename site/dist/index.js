@@ -447,6 +447,66 @@ async function dropMedia(up) {
   await Promise.all(blobs.map((b) => media().delete(b.key)));
 }
 __name(dropMedia, "dropMedia");
+var UPI_ID = /^upi_[0-9a-f]{16}$/;
+function madeUp(u) {
+  const step = [...u].slice(1).map((c, i) => (c - u[i] + 10) % 10);
+  return new Set(u).size <= 3 || /(\d)\1{5}/.test(u) || /^(\d{1,4})\1+$/.test(u) || step.every((x) => x < 2) || step.every((x) => x === 0 || x === 9) || step.filter((x) => x === 1).length > 8 || step.filter((x) => x === 9).length > 8;
+}
+__name(madeUp, "madeUp");
+function readSms(t) {
+  t = String(t || "").replace(/\s+/g, " ").slice(0, 1500);
+  if (/\botp (is|for|to)\b|\bis (your|the) .{0,30}\botp\b|one.?time/i.test(t)) return { why: "other" };
+  if (!/credited|received|deposited|\bcr\b|జమ/i.test(t) || /debited|withdrawn|\bspent\b|\bsent (to|from)\b|\bpaid to\b|will be credited|request(ed)?\b|\bfailed\b|declined/i.test(t)) return { why: "other" };
+  const a = /(?:\brs\.?|\binr|₹)\s*([\d,]+(?:\.\d+)?)/i.exec(t), amount = a ? Number(a[1].replace(/,/g, "")) : 0;
+  if (!(amount > 0)) return { why: "amount" };
+  const near = /(?:upi|ref|rrn|utr|txn|transaction)[^\d]{0,30}(?<!\d)(\d{12})(?!\d)/i.exec(t), any = (t.match(/(?<![\dXx*])\d{12}(?!\d)/g) || []).filter((x) => !/^91[6-9]/.test(x));
+  const utr = near ? near[1] : any.length === 1 ? any[0] : "";
+  return utr ? { amount, utr } : { amount, why: "utr" };
+}
+__name(readSms, "readSms");
+var autoCheck = /* @__PURE__ */ __name(async (s) => !!(s.bankKey && s.bankOn && await get("bank-ok")), "autoCheck");
+var covers = /* @__PURE__ */ __name((m, o) => !!m && m.amount >= o.amount && Date.now() - m.at < 3 * DAY, "covers");
+async function approve(o, utr, s, url) {
+  if (!(await db().set("utr/" + utr, o.id, { onlyIfNew: true })).modified && await db().get("utr/" + utr) !== o.id) return false;
+  const c = { ...o, state: "ok", utr, paidAt: Date.now() };
+  await grant(c, "UPI " + utr);
+  await db().setJSON("order/" + o.id, c);
+  await Promise.all(["chk/" + utr, o.utr && "chk/" + o.utr, claimKey(o)].filter(Boolean).map((k) => db().delete(k)));
+  if (!(await db().set("auto/" + o.id, "1", { onlyIfNew: true })).modified) return true;
+  const post = /* @__PURE__ */ __name(async (to, m) => {
+    try {
+      await sendMail(s, to, m.subject, m.text, m.html);
+    } catch (e) {
+      console.error("auto mail", e.message);
+    }
+  }, "post");
+  await post(o.email, await accessMail(c, s, url));
+  const t = [`Rs ${o.amount} mee bank ki vachindi (${o.title}).`, `UTR: ${utr}`, `${o.email} ki videos tane open ayyayi. Meeru emi cheyakkarledu.`];
+  await post(s.gmail, { subject: `Rs ${o.amount} vachindi - ${o.title}`, text: t.join("\n\n"), html: letter(t, "Admin open cheyandi", url.origin + "/admin") });
+  return true;
+}
+__name(approve, "approve");
+async function bankSms(key, req, url) {
+  const s = await settings();
+  if (!s.bankKey || !same(key, s.bankKey)) throw new Fail(404, "none", "Not found");
+  const raw = (await req.text()).slice(0, 8e3);
+  let t = raw;
+  try {
+    const j = JSON.parse(raw);
+    t = typeof j === "string" ? j : String(j.text ?? j.message ?? j.body ?? j.msg ?? Object.values(j).filter((x) => typeof x === "string").join(" "));
+  } catch {
+  }
+  const m = readSms(t), at = Date.now();
+  if (m.why === "other") return json({ ok: true });
+  await db().setJSON("bank-last", { at, amount: m.amount || 0, why: m.why || "" });
+  if (!m.utr) return json({ ok: true });
+  await db().setJSON("bank/" + m.utr, { amount: m.amount, at }, { onlyIfNew: true });
+  if (!await get("bank-ok")) await db().setJSON("bank-ok", { at });
+  const id = await db().get("chk/" + m.utr) || await db().get("utr/" + m.utr), o = UPI_ID.test(id || "") && await get("order/" + id);
+  if (s.bankOn && o && (o.state === "chk" || o.state === "wait") && o.utr === m.utr && covers({ ...m, at }, o)) await approve(o, m.utr, s, url);
+  return json({ ok: true });
+}
+__name(bankSms, "bankSms");
 var HEX = /^[0-9a-f]{16}$/;
 async function publicPost(path, req, ip) {
   const b = await req.json().catch(() => ({}));
@@ -486,6 +546,21 @@ async function publicPost(path, req, ip) {
       if (o.state === "wait") return json({ state: "wait" });
       if (!/^\d{12}$/.test(utr)) throw new Fail(400, "utr", "UTR number 12 \u0C05\u0C02\u0C15\u0C46\u0C32\u0C41 \u0C09\u0C02\u0C21\u0C3E\u0C32\u0C3F.");
       await limit("upi-paid", ip, 20, 36e5);
+      if (madeUp(utr)) throw new Fail(400, "fake", "\u0C08 UTR number \u0C24\u0C2A\u0C4D\u0C2A\u0C41. \u0C2E\u0C40 UPI app \u0C32\u0C4B \u0C06 payment \u0C24\u0C46\u0C30\u0C3F\u0C1A\u0C3F, \u0C05\u0C15\u0C4D\u0C15\u0C21 \u0C09\u0C28\u0C4D\u0C28 12 \u0C05\u0C02\u0C15\u0C46\u0C32 number \u0C1A\u0C42\u0C38\u0C3F \u0C30\u0C3E\u0C2F\u0C02\u0C21\u0C3F.");
+      const st = await settings(), bank = await get("bank/" + utr);
+      if (st.bankKey && st.bankOn && covers(bank, o)) {
+        if (await approve(o, utr, st, new URL(req.url))) return json({ state: "ok" });
+        throw new Fail(409, "dup", "\u0C08 UTR number \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C35\u0C3E\u0C21\u0C3E\u0C30\u0C41. \u0C2E\u0C40 payment \u0C32\u0C4B \u0C09\u0C28\u0C4D\u0C28 number \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
+      }
+      if (await autoCheck(st)) {
+        if (await db().get("utr/" + utr)) throw new Fail(409, "dup", "\u0C08 UTR number \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C35\u0C3E\u0C21\u0C3E\u0C30\u0C41. \u0C2E\u0C40 payment \u0C32\u0C4B \u0C09\u0C28\u0C4D\u0C28 number \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
+        if (o.utr && o.utr !== utr && await db().get("chk/" + o.utr) === id) await db().delete("chk/" + o.utr);
+        await db().setJSON("order/" + id, { ...o, state: "chk", utr, paidAt: Date.now() });
+        await db().set("chk/" + utr, id);
+        const late = await get("bank/" + utr);
+        if (covers(late, o) && await approve({ ...o, utr }, utr, st, new URL(req.url))) return json({ state: "ok" });
+        return json({ state: "chk" });
+      }
       if (!(await db().set("utr/" + utr, id, { onlyIfNew: true })).modified) throw new Fail(409, "dup", "\u0C08 UTR number \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C35\u0C3E\u0C21\u0C3E\u0C30\u0C41. \u0C2E\u0C40 payment \u0C32\u0C4B \u0C09\u0C28\u0C4D\u0C28 number \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
       const c = { ...o, state: "wait", utr, paidAt: Date.now() };
       await db().setJSON("order/" + id, c);
@@ -901,9 +976,16 @@ async function adminPost(path, req, url) {
     return json({ email: x.email });
   }
   if (path === "admin/claim") {
-    const o = /^upi_[0-9a-f]{16}$/.test(b.id) && await get("order/" + b.id), c = o && await get(claimKey(o));
+    const o = UPI_ID.test(b.id) && await get("order/" + b.id), chk = o && o.state === "chk", c = o && (chk ? o : await get(claimKey(o)));
     if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
     const s = await settings(), brand = s.name || "LOKI EXPLAINS";
+    if (chk && b.ok !== true) {
+      await db().delete("chk/" + o.utr);
+      await db().setJSON("order/" + o.id, { ...o, state: "no", utr: "" });
+      return json({ ok: true, mailed: true, quiet: true, email: o.email });
+    }
+    if (chk && !(await db().set("utr/" + o.utr, o.id, { onlyIfNew: true })).modified) throw new Fail(409, "dup", "Ee UTR vere order ki vaadesaru.");
+    if (chk) await db().delete("chk/" + o.utr);
     let mailed = true, subject, text, html;
     if (b.ok === true) {
       await grant(c, "UPI " + c.utr);
@@ -924,6 +1006,19 @@ async function adminPost(path, req, url) {
       mailed = false;
     }
     return json({ ok: true, mailed, email: o.email });
+  }
+  if (path === "admin/bank") {
+    const s = await settings();
+    if (b.act === "new") {
+      s.bankKey = crypto2.randomBytes(16).toString("hex");
+      s.bankOn = true;
+      await db().delete("bank-last");
+      await db().delete("bank-ok");
+    } else if (b.act === "on" || b.act === "off") s.bankOn = b.act === "on";
+    else if (b.act === "test") return json(readSms(b.text));
+    else throw new Fail(400, "bad", "Malli try cheyandi.");
+    await db().setJSON("settings", s);
+    return json({ ok: true });
   }
   if (path === "admin/grant") {
     const email = goodEmail(b.email), v = HEX.test(b.season) && await get("season/" + b.season);
@@ -979,12 +1074,16 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),
           count: sales.filter((x) => !x.test && !x.manual).length,
+          bank: { url: s.bankKey ? `${url.origin}/api/bank-sms/${s.bankKey}` : "", on: !!s.bankOn, ok: !!await get("bank-ok"), last: await get("bank-last") },
+          checks: (await Promise.all((await db().list({ prefix: "chk/" })).blobs.slice(-200).map(async (x) => get("order/" + await db().get(x.key))))).filter((o) => o && o.state === "chk").sort((x, y) => y.paidAt - x.paidAt).slice(0, 50).map(({ id, email, amount, utr, paidAt }) => ({ id, email, amount, utr, at: paidAt })),
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon: coupon2, utr, paidAt }) => ({ id, email, title, amount, coupon: coupon2, utr, at: paidAt })),
           sales: sales.slice(0, 200).map(({ order, email, title, amount, at, test, manual, coupon: coupon2, payment }) => ({ id: order, email, title, amount, at, test, manual, coupon: coupon2, payment }))
         });
       }
     }
     if (req.method === "POST") {
+      const bk = /^bank-sms\/([0-9a-f]{32})$/.exec(path);
+      if (bk) return await bankSms(bk[1], req, url);
       if (req.headers.get("x-app") !== "loki") throw new Fail(403, "csrf", "Blocked");
       if (path.startsWith("admin/") && !["admin/login", "admin/setup", "admin/logout", "admin/forgot", "admin/reset"].includes(path)) {
         if (!await isAdmin(req)) throw new Fail(401, "admin", "Admin login avvandi.");

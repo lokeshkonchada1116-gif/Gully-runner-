@@ -151,6 +151,8 @@ window.TEXT = {
   "uNoB": "UTR మళ్లీ పంపండి",
   "err_utr": "UTR number 12 అంకెలు ఉండాలి.",
   "err_dup": "ఈ UTR number ఇప్పటికే వాడారు. మీ payment లో ఉన్న number చూడండి.",
+  "err_fake": "ఈ UTR number తప్పు. మీ UPI app లో ఆ payment తెరిచి, అక్కడ ఉన్న 12 అంకెల number చూసి రాయండి.",
+  "err_nopay": "ఈ UTR తో payment మాకు రాలేదు. Number సరిచూసుకుని మళ్లీ రాయండి. ఇప్పుడే కట్టి ఉంటే ఈ page మూయకండి, payment రాగానే videos open అవుతాయి. మళ్లీ కట్టకండి.",
   "err_upiwait": "మీ payment వివరాలు అందాయి. Confirm చేయగానే email వస్తుంది. మళ్లీ కట్టకండి.",
   "err_link": "ఈ link ఒకసారే పనిచేస్తుంది. OTP తో login అవ్వండి."
  },
@@ -304,6 +306,8 @@ window.TEXT = {
   "uNoB": "Send UTR again",
   "err_utr": "The UTR number has 12 digits.",
   "err_dup": "That UTR number has already been used. Check the number in your payment.",
+  "err_fake": "That UTR number is wrong. Open the payment in your UPI app and type the 12-digit number shown there.",
+  "err_nopay": "We have no payment with that UTR. Check the number and type it again. If you've only just paid, keep this page open: the videos open as soon as the payment arrives. Don't pay again.",
   "err_upiwait": "We have your payment details. You'll get an email once it's confirmed. Don't pay again.",
   "err_link": "That link works only once. Log in with an OTP."
  }

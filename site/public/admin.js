@@ -53,6 +53,8 @@ function home() {
   $("#tb").textContent = s.mailBad ? "Email lu vellatledu: Gmail mee App Password ni oppukoledu. Settings lo sari cheyandi." : s.test ? "Test mode: customers nijamaina dabbu kattaru. Ready ayyaka live keys pettandi." : "";
   $("#app").innerHTML = `${todo.every((t) => t[0]) ? "" : `<div class="box"><h2>Meeru cheyalsinavi</h2><ol class="todo">${todo.map(([ok, t, go]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${t}</span><b>Ayyindi</b>` : `<button class="lnk" data-go="${go}">${t}</button>`}</li>`).join("")}</ol></div>`}
   ${D.claims.length || s.payBy === "upi" ? `<div class="box" id="cl"><h2>Confirm cheyalsina payments${D.claims.length ? ` (${D.claims.length})` : ""}</h2>${D.claims.length ? `<p class="warn">Mundu mee bank leda UPI app lo dabbu vachindo, UTR kalisinda chudandi. Screenshot ni nammakandi.</p>` : "<p>Ippudu emi levu.</p>"}${D.claims.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${esc(x.title)}${x.coupon ? ", " + esc(x.coupon) : ""}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><button class="go" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><div class="acts"><button class="lnk del" data-no="${x.id}">Dabbu raaledu</button></div></div>`).join("")}<p class="msg" id="cm" role="status"></p><button class="lnk" id="cr">Refresh</button></div>` : ""}
+  ${D.checks.length ? `<details id="ck" class="box"><summary>Bank lo dorakani UTRs (${D.checks.length})</summary><p>Vallaki "payment raaledu" ani chupinchindi, meeku email pampaledu. Bank SMS raakunda dabbu nijanga vachi unte matrame access ivvandi.</p>${D.checks.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><div class="acts"><button class="lnk" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><button class="lnk del" data-no="${x.id}">Teeseyandi</button></div></div>`).join("")}</details>` : ""}
+  ${s.payBy === "upi" ? bankBox() : ""}
   <div class="box"><p class="big">${rs(D.total)}</p><p>${D.count} sales</p></div>
   <div class="box"><h2>Example videos</h2><p>Website paina free ga kanipistayi.</p><button class="card" data-go="examples"><b>${inGroup("examples").length} videos</b><em>Open</em></button></div>
   <div class="box"><h2>Seasons</h2><p>Prathi season ki oka dhara. Kattina vallaki aa season lo anni videos open avutayi.</p>
@@ -87,14 +89,15 @@ function home() {
   <div class="box"><h2>Sales</h2>${D.sales.length ? `<label>Vetakandi<small>Email leda Payment ID</small><input id="sq" type="search" autocapitalize="off"></label>` : ""}<div>${D.sales.map((x) => `<div class="sale"><span>${esc(x.email)}<br><small>${esc(x.title)}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}${x.payment ? `<br>${esc(x.payment)}` : ""}</small><br><button class="lnk" data-rm="${esc(x.id)}">Email malli pampandi</button><small role="status"></small></span><b>${x.coupon ? `<small>${esc(x.coupon)}</small> ` : ""}${x.manual ? "Free" : rs(x.amount)}${x.test ? " (test)" : ""}</b></div>`).join("") || "<p>Inka sales levu.</p>"}</div></div>`;
   document.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => { const g = b.dataset.go; if (g === "new") editSeason(); else if (g === "es") editSeason(D.seasons[0]); else if (g === "look") editLook(); else if (g === "words") editWords(); else if (g === "colors") editColors(); else if (g === "parts") editParts(); else if (g === "extra") editExtra(); else if (g === "coupons") editCoupons(); else if (g === "set" || g === "sec") { $("#" + g).open = true; $("#" + g).scrollIntoView(); } else open(g); }));
   const decide = (q, ok, ask) => document.querySelectorAll(q).forEach((b) => (b.onclick = async () => {
-    const x = D.claims.find((y) => y.id === b.dataset[ok ? "ok" : "no"]); if (!confirm(ask(x))) return;
+    const id = b.dataset[ok ? "ok" : "no"], x = D.claims.find((y) => y.id === id) || { ...D.checks.find((y) => y.id === id), chk: true }; if (!confirm(ask(x))) return;
     document.querySelectorAll("#cl button").forEach((y) => (y.disabled = true));
     let c, t;
-    try { const r = await api("admin/claim", { id: x.id, ok }); c = r.mailed ? "good" : "err"; t = ok ? (r.mailed ? `Access ichcharu. ${r.email} ki link vellindi.` : `Access ichcharu, kaani email vellaledu. ${r.email} tho OTP login avvamani customer ki cheppandi.`) : r.mailed ? `${r.email} ki 'payment kanipinchaledu' ani email vellindi.` : "Teesesaru, kaani customer ki email vellaledu."; } catch (e) { c = "err"; t = e.message; }
+    try { const r = await api("admin/claim", { id: x.id, ok }); c = r.mailed ? "good" : "err"; t = r.quiet ? "Teesesaru." : ok ? (r.mailed ? `Access ichcharu. ${r.email} ki link vellindi.` : `Access ichcharu, kaani email vellaledu. ${r.email} tho OTP login avvamani customer ki cheppandi.`) : r.mailed ? `${r.email} ki 'payment kanipinchaledu' ani email vellindi.` : "Teesesaru, kaani customer ki email vellaledu."; } catch (e) { c = "err"; t = e.message; }
     await start(); const m = $("#cm"); if (m) { m.className = "msg " + c; m.textContent = t; $("#cl").scrollIntoView(); } else alert(t);
   }));
   decide("[data-ok]", true, (x) => `Mee account lo ${rs(x.amount)} vachinda? UTR ${x.utr} kalisinda?`);
-  decide("[data-no]", false, (x) => `${x.email} payment raaledu ani email pampala?`);
+  decide("[data-no]", false, (x) => (x.chk ? `UTR ${x.utr} ni ee list nunchi teeseyala?` : `${x.email} payment raaledu ani email pampala?`));
+  bankSet();
   if ($("#cr")) $("#cr").onclick = start;
   document.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = async () => {
     const x = D.sales.find((y) => y.id === b.dataset.rm), m = b.nextElementSibling; if (!confirm(`${x.email} ki videos open chese email pampala?`)) return;
@@ -119,6 +122,25 @@ function home() {
   const t = (id, path, say) => ($(id).onclick = async () => { const r = $("#tr"); r.className = ""; r.textContent = "Check chestunna..."; try { r.textContent = say(await api(path, {})); r.className = "good"; } catch (e) { r.textContent = e.message; r.className = "err"; } });
   t("#tm", "admin/testmail", (o) => `${o.to} ki email vellindi. Inbox chudandi.`);
   t("#tp", "admin/testpay", (o) => (o.test ? "Test keys pani chestunnayi." : "Live keys pani chestunnayi."));
+}
+
+/* ---------- UTR check with the bank's SMS ---------- */
+function bankBox() {
+  const k = D.bank, w = k.last && new Date(k.last.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  const st = !k.url ? "" : !k.on ? `<p class="warn">Ippudu OFF. Prathi UTR meere check cheyali.</p>` : k.ok ? `<p class="good">Pani chestundi. Correct UTR ayithe videos tane open avutayi, meeku email vastundi. Tappu UTR ki email raadu.</p>` : k.last ? `<p class="warn">Bank SMS vachindi kaani andulo UTR number ledu. Anduke inka prathi UTR meere check cheyali.</p>` : `<p class="warn">Inka bank SMS raaledu. Kinda steps chesi, mee UPI ID ki vere phone nunchi ₹1 pampi chudandi.</p>`;
+  return `<details id="bk" class="box"${k.url && !k.ok ? " open" : ""}><summary>UTR tane check avvali${k.url && k.on && k.ok ? " (ON)" : ""}</summary>${st}${k.last ? `<p><small>Chivari bank SMS: ${w}${k.last.amount ? ", " + rs(k.last.amount) : ""}</small></p>` : ""}
+  ${!k.url ? `<p>Mee Android phone ki vache bank SMS lo UTR untundi. Aa SMS ee website ki vasthe, customer UTR nijama kaada ventane telustundi.</p>` : `<ol class="steps"><li>Bank SMS vache Android phone lo <a href="https://f-droid.org/packages/tech.bogomolov.incomingsmsgateway/" target="_blank" rel="noopener">SMS to URL Forwarder</a> (free) install cheyandi, SMS permission ivvandi.</li><li>App lo + nokki, Sender daggara mee bank SMS pampe peru rayandi (udaharana: VM-HDFCBK). * pettakandi, OTP lu kuda vellipotayi.</li><li>URL daggara ee link paste cheyandi.</li><li>Phone settings lo aa app ki Battery: Unrestricted pettandi.</li></ol><p class="code" style="font-size:14px;overflow-wrap:anywhere;letter-spacing:0">${esc(k.url)}</p><p class="hint">Ee link evariki ivvakandi.</p><button class="go" id="bkc" type="button">Link copy cheyandi</button>`}
+  <form id="bkt"><label>Mee bank SMS ni check cheyandi<small>Paatha "credited" SMS okati ikkada paste cheyandi. Idi save avvadu.</small><textarea name="text" rows="3" required></textarea></label>${MSG}<button class="go">SMS check cheyandi</button></form>
+  <p class="msg" id="bkm" role="status"></p><div class="acts">${!k.url ? `<button class="go" data-bk="new">Start cheyandi</button>` : `<button class="lnk" data-bk="${k.on ? "off" : "on"}">${k.on ? "OFF cheyandi" : "ON cheyandi"}</button><button class="lnk del" data-bk="new">Kotha link teesukondi</button>`}</div></details>`;
+}
+function bankSet() {
+  if (!$("#bk")) return;
+  document.querySelectorAll("[data-bk]").forEach((b) => (b.onclick = async () => {
+    if (b.dataset.bk === "new" && D.bank.url && !confirm("Paatha link pani cheyadu, app lo kothadi pettali. Marchala?")) return;
+    b.disabled = true; try { await api("admin/bank", { act: b.dataset.bk }); await start(); $("#bk").open = true; $("#bk").scrollIntoView(); } catch (e) { const m = $("#bkm"); m.className = "msg err"; m.textContent = e.message; b.disabled = false; }
+  }));
+  if ($("#bkc")) $("#bkc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(D.bank.url); b.textContent = "Copy ayyindi"; } catch { getSelection().selectAllChildren($("#bk .code")); } };
+  form($("#bkt"), async (d) => { const r = await api("admin/bank", { act: "test", text: d.get("text") }); if (r.utr) return `Pani chestundi: ${rs(r.amount)}, UTR ${r.utr}.`; throw new Error(r.why === "utr" ? `${rs(r.amount)} vachinattu undi, kaani 12 ankela UTR ledu. Ee bank SMS tho auto check avvadu.` : "Idi dabbu vachina (credited) SMS la ledu."); });
 }
 
 function editSeason(v) {

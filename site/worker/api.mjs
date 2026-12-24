@@ -247,6 +247,57 @@ async function dropMedia(up) {
   await Promise.all(blobs.map((b) => media().delete(b.key)));
 }
 
+/* ---------- UPI: match the UTR a customer types with the bank's own credit SMS ---------- */
+const UPI_ID = /^upi_[0-9a-f]{16}$/;
+// Numbers nobody's bank gives out: one digit repeated, counting up or down, a short block over and over.
+function madeUp(u) {
+  const step = [...u].slice(1).map((c, i) => (c - u[i] + 10) % 10);
+  return new Set(u).size <= 3 || /(\d)\1{5}/.test(u) || /^(\d{1,4})\1+$/.test(u) || step.every((x) => x < 2) || step.every((x) => x === 0 || x === 9) || step.filter((x) => x === 1).length > 8 || step.filter((x) => x === 9).length > 8;
+}
+// Reads money received from a bank message. OTPs, debits and everything else are ignored and never stored.
+function readSms(t) {
+  t = String(t || "").replace(/\s+/g, " ").slice(0, 1500);
+  if (/\botp (is|for|to)\b|\bis (your|the) .{0,30}\botp\b|one.?time/i.test(t)) return { why: "other" };
+  if (!/credited|received|deposited|\bcr\b|జమ/i.test(t) || /debited|withdrawn|\bspent\b|\bsent (to|from)\b|\bpaid to\b|will be credited|request(ed)?\b|\bfailed\b|declined/i.test(t)) return { why: "other" };
+  const a = /(?:\brs\.?|\binr|₹)\s*([\d,]+(?:\.\d+)?)/i.exec(t), amount = a ? Number(a[1].replace(/,/g, "")) : 0;
+  if (!(amount > 0)) return { why: "amount" };
+  const near = /(?:upi|ref|rrn|utr|txn|transaction)[^\d]{0,30}(?<!\d)(\d{12})(?!\d)/i.exec(t), any = (t.match(/(?<![\dXx*])\d{12}(?!\d)/g) || []).filter((x) => !/^91[6-9]/.test(x));
+  const utr = near ? near[1] : any.length === 1 ? any[0] : "";
+  return utr ? { amount, utr } : { amount, why: "utr" };
+}
+// On once the owner has switched it on and the bank's messages have shown that they carry a UTR.
+const autoCheck = async (s) => !!(s.bankKey && s.bankOn && (await get("bank-ok")));
+const covers = (m, o) => !!m && m.amount >= o.amount && Date.now() - m.at < 3 * DAY;
+// Opens the season for a payment that is really in the bank. The UTR's create-once slot stops it being used twice.
+async function approve(o, utr, s, url) {
+  if (!(await db().set("utr/" + utr, o.id, { onlyIfNew: true })).modified && (await db().get("utr/" + utr)) !== o.id) return false;
+  const c = { ...o, state: "ok", utr, paidAt: Date.now() };
+  await grant(c, "UPI " + utr);
+  await db().setJSON("order/" + o.id, c);
+  await Promise.all(["chk/" + utr, o.utr && "chk/" + o.utr, claimKey(o)].filter(Boolean).map((k) => db().delete(k)));
+  if (!(await db().set("auto/" + o.id, "1", { onlyIfNew: true })).modified) return true;   // the emails go out once
+  const post = async (to, m) => { try { await sendMail(s, to, m.subject, m.text, m.html); } catch (e) { console.error("auto mail", e.message); } };
+  await post(o.email, await accessMail(c, s, url));
+  const t = [`Rs ${o.amount} mee bank ki vachindi (${o.title}).`, `UTR: ${utr}`, `${o.email} ki videos tane open ayyayi. Meeru emi cheyakkarledu.`];
+  await post(s.gmail, { subject: `Rs ${o.amount} vachindi - ${o.title}`, text: t.join("\n\n"), html: letter(t, "Admin open cheyandi", url.origin + "/admin") });
+  return true;
+}
+async function bankSms(key, req, url) {
+  const s = await settings();
+  if (!s.bankKey || !same(key, s.bankKey)) throw new Fail(404, "none", "Not found");
+  const raw = (await req.text()).slice(0, 8000);
+  let t = raw; try { const j = JSON.parse(raw); t = typeof j === "string" ? j : String(j.text ?? j.message ?? j.body ?? j.msg ?? Object.values(j).filter((x) => typeof x === "string").join(" ")); } catch {}
+  const m = readSms(t), at = Date.now();
+  if (m.why === "other") return json({ ok: true });
+  await db().setJSON("bank-last", { at, amount: m.amount || 0, why: m.why || "" });
+  if (!m.utr) return json({ ok: true });
+  await db().setJSON("bank/" + m.utr, { amount: m.amount, at }, { onlyIfNew: true });
+  if (!(await get("bank-ok"))) await db().setJSON("bank-ok", { at });
+  const id = (await db().get("chk/" + m.utr)) || (await db().get("utr/" + m.utr)), o = UPI_ID.test(id || "") && (await get("order/" + id));
+  if (s.bankOn && o && (o.state === "chk" || o.state === "wait") && o.utr === m.utr && covers({ ...m, at }, o)) await approve(o, m.utr, s, url);
+  return json({ ok: true });
+}
+
 /* ---------- routes ---------- */
 const HEX = /^[0-9a-f]{16}$/;
 async function publicPost(path, req, ip) {
@@ -280,13 +331,28 @@ async function publicPost(path, req, ip) {
       if (!v || !v.live) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
       return json(await coupon(b.code, v));
     }
-    case "upi-paid": {   // the customer says they paid; nothing opens until the owner approves
+    case "upi-paid": {   // the customer says they paid; nothing opens until the bank's SMS or the owner confirms it
       const id = String(b.order || ""), utr = String(b.utr || "").replace(/[\s-]/g, ""), o = /^upi_[0-9a-f]{16}$/.test(id) && (await get("order/" + id));
       if (!o) throw new Fail(404, "bad", "Order దొరకలేదు.");
       if (o.state === "ok") return json({ state: "ok" });
       if (o.state === "wait") return json({ state: "wait" });
       if (!/^\d{12}$/.test(utr)) throw new Fail(400, "utr", "UTR number 12 అంకెలు ఉండాలి.");
       await limit("upi-paid", ip, 20, 3600e3);
+      if (madeUp(utr)) throw new Fail(400, "fake", "ఈ UTR number తప్పు. మీ UPI app లో ఆ payment తెరిచి, అక్కడ ఉన్న 12 అంకెల number చూసి రాయండి.");
+      const st = await settings(), bank = await get("bank/" + utr);
+      if (st.bankKey && st.bankOn && covers(bank, o)) {
+        if (await approve(o, utr, st, new URL(req.url))) return json({ state: "ok" });
+        throw new Fail(409, "dup", "ఈ UTR number ఇప్పటికే వాడారు. మీ payment లో ఉన్న number చూడండి.");
+      }
+      if (await autoCheck(st)) {   // not in the bank: say so, tell nobody, and keep it in case the SMS is only late
+        if (await db().get("utr/" + utr)) throw new Fail(409, "dup", "ఈ UTR number ఇప్పటికే వాడారు. మీ payment లో ఉన్న number చూడండి.");
+        if (o.utr && o.utr !== utr && (await db().get("chk/" + o.utr)) === id) await db().delete("chk/" + o.utr);
+        await db().setJSON("order/" + id, { ...o, state: "chk", utr, paidAt: Date.now() });
+        await db().set("chk/" + utr, id);
+        const late = await get("bank/" + utr);   // the SMS may have landed while this was being saved
+        if (covers(late, o) && (await approve({ ...o, utr }, utr, st, new URL(req.url)))) return json({ state: "ok" });
+        return json({ state: "chk" });
+      }
       if (!(await db().set("utr/" + utr, id, { onlyIfNew: true })).modified) throw new Fail(409, "dup", "ఈ UTR number ఇప్పటికే వాడారు. మీ payment లో ఉన్న number చూడండి.");
       const c = { ...o, state: "wait", utr, paidAt: Date.now() };
       await db().setJSON("order/" + id, c);
@@ -639,9 +705,16 @@ async function adminPost(path, req, url) {
     return json({ email: x.email });
   }
   if (path === "admin/claim") {   // the owner checked the bank: open the season and email a login button, or turn it down
-    const o = /^upi_[0-9a-f]{16}$/.test(b.id) && (await get("order/" + b.id)), c = o && (await get(claimKey(o)));
+    const o = UPI_ID.test(b.id) && (await get("order/" + b.id)), chk = o && o.state === "chk", c = o && (chk ? o : await get(claimKey(o)));
     if (!c) throw new Fail(404, "gone", "Idi ippatike ayipoyindi. Page refresh cheyandi.");
     const s = await settings(), brand = s.name || "LOKI EXPLAINS";
+    if (chk && b.ok !== true) {   // a UTR the bank never had: drop it without writing to anyone
+      await db().delete("chk/" + o.utr);
+      await db().setJSON("order/" + o.id, { ...o, state: "no", utr: "" });
+      return json({ ok: true, mailed: true, quiet: true, email: o.email });
+    }
+    if (chk && !(await db().set("utr/" + o.utr, o.id, { onlyIfNew: true })).modified) throw new Fail(409, "dup", "Ee UTR vere order ki vaadesaru.");
+    if (chk) await db().delete("chk/" + o.utr);
     let mailed = true, subject, text, html;
     if (b.ok === true) {
       await grant(c, "UPI " + c.utr);
@@ -656,6 +729,15 @@ async function adminPost(path, req, url) {
     await db().delete(claimKey(o));
     try { await sendMail(s, o.email, subject, text, html); } catch { mailed = false; }
     return json({ ok: true, mailed, email: o.email });
+  }
+  if (path === "admin/bank") {
+    const s = await settings();
+    if (b.act === "new") { s.bankKey = crypto.randomBytes(16).toString("hex"); s.bankOn = true; await db().delete("bank-last"); await db().delete("bank-ok"); }
+    else if (b.act === "on" || b.act === "off") s.bankOn = b.act === "on";
+    else if (b.act === "test") return json(readSms(b.text));
+    else throw new Fail(400, "bad", "Malli try cheyandi.");
+    await db().setJSON("settings", s);
+    return json({ ok: true });
   }
   if (path === "admin/grant") {
     const email = goodEmail(b.email), v = HEX.test(b.season) && (await get("season/" + b.season));
@@ -696,12 +778,16 @@ export default async (req, context) => {
           admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0), count: sales.filter((x) => !x.test && !x.manual).length,
+          bank: { url: s.bankKey ? `${url.origin}/api/bank-sms/${s.bankKey}` : "", on: !!s.bankOn, ok: !!(await get("bank-ok")), last: await get("bank-last") },
+          checks: (await Promise.all((await db().list({ prefix: "chk/" })).blobs.slice(-200).map(async (x) => get("order/" + (await db().get(x.key)))))).filter((o) => o && o.state === "chk").sort((x, y) => y.paidAt - x.paidAt).slice(0, 50).map(({ id, email, amount, utr, paidAt }) => ({ id, email, amount, utr, at: paidAt })),
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon, utr, paidAt }) => ({ id, email, title, amount, coupon, utr, at: paidAt })),
           sales: sales.slice(0, 200).map(({ order, email, title, amount, at, test, manual, coupon, payment }) => ({ id: order, email, title, amount, at, test, manual, coupon, payment })),
         });
       }
     }
     if (req.method === "POST") {
+      const bk = /^bank-sms\/([0-9a-f]{32})$/.exec(path);
+      if (bk) return await bankSms(bk[1], req, url);   // called by the SMS app on the owner's phone
       if (req.headers.get("x-app") !== "loki") throw new Fail(403, "csrf", "Blocked");
       if (path.startsWith("admin/") && !["admin/login", "admin/setup", "admin/logout", "admin/forgot", "admin/reset"].includes(path)) {
         if (!(await isAdmin(req))) throw new Fail(401, "admin", "Admin login avvandi.");

@@ -167,9 +167,19 @@ async function upiPay(o) {
   show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2><p class="pre">${esc(T.uSteps(rs(o.amount)))}</p><p>${T.uId}<br><b style="font-size:21px;user-select:all">${esc(o.upi.id)}</b><br><small>${esc(o.upi.name)}</small></p><button class="go" id="uc" type="button">${T.uCopy}</button>${qr ? `<p class="hint">${T.uQr}</p><div role="img" aria-label="UPI QR" style="width:220px;max-width:100%;justify-self:center;background:#fff;border-radius:8px;overflow:hidden">${qr}</div>` : ""}
     <form><h3>${T.uDone}</h3><label>${T.uUtr}<small>${T.uUtrP}</small><input name="utr" inputmode="numeric" autocomplete="off" maxlength="16" required></label><p class="hint">${esc(T.uTo(o.email))}</p>${ERR}<button class="go">${T.uSend}</button></form>`);
   $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("p b", sheet)); } };
+  let seen = 0;
   onForm(async (d) => {
     if (!/^\d{12}$/.test(d.utr.replace(/[\s-]/g, ""))) throw new Error(T.err_utr);
     const r = await api("upi-paid", { order: o.order, utr: d.utr }), w = { ...o, sent: true };
+    if (r.state === "chk") {   // the bank has no such payment yet: say so here, and open by itself if its message is only late
+      const n = ++seen, box = $("[name=utr]", sheet), look = async () => {
+        if (n !== seen || !box.isConnected) return;
+        let x; if (!document.hidden) try { x = await api("upi-status", { order: o.order }); } catch {}
+        if (x?.state === "ok" && n === seen && box.isConnected) return upiOk(w);
+        setTimeout(look, 6000);
+      };
+      setTimeout(look, 4000); throw new Error(T.err_nopay);
+    }
     waiting(w); r.state === "ok" ? upiOk(w) : upiWait(w);
   });
 }
