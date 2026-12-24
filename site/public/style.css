@@ -161,3 +161,4 @@ input:focus,textarea:focus{border-color:var(--blue);outline:0}
 .ok{color:#0c6b3f;font-weight:650;font-size:15px}.out .lnk{text-decoration:underline}
 #play .nx{position:absolute;inset:auto 18px 96px;max-width:440px;margin:auto;background:#fff;color:var(--ink);border-radius:12px;padding:16px;display:grid;gap:8px}.nx b{font-size:21px;line-height:1.3}
 .qr{width:260px;max-width:100%;justify-self:center;border-radius:10px;border:1px solid var(--line)}.cf small{color:var(--soft)}
+.qb{justify-self:center;padding:0}.qb .qr{display:block}

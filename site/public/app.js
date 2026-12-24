@@ -206,7 +206,7 @@ async function upiPay(o) {
   const url = `upi://pay?pa=${encodeURIComponent(o.upi.id).replace("%40", "@")}&pn=${encodeURIComponent(o.upi.name)}&am=${o.amount}.00&cu=INR&tn=${encodeURIComponent(o.title.replace(/[^\w ]/g, "").trim().slice(0, 40) || "Season")}`;
   // No upi:// button here: UPI apps decline links from web pages to a personal UPI ID. Copying the ID or scanning works.
   // The QR carries the amount, a copied UPI ID cannot; saved as a photo it also works for someone with only this phone.
-  await Promise.all([loadQr(), document.fonts?.load("800 60px Anek", "₹49 A").catch(() => {})]); let qr = "";
+  await Promise.all([loadQr(), document.fonts?.load("800 60px Anek", "₹49 A").catch(() => {})]); let qr = "", pic = null;
   try {
     const q = window.qrcode(0, "M"); q.addData(url); q.make();
     const n = q.getModuleCount(), k = Math.floor(600 / n), w = n * k, c = document.createElement("canvas"), x = c.getContext("2d"), m = k * 4;
@@ -214,10 +214,13 @@ async function upiPay(o) {
     for (let i = 0; i < n; i++) for (let y = 0; y < n; y++) if (q.isDark(i, y)) x.fillRect(m + y * k, 130 + m + i * k, k, k);
     x.textAlign = "center"; x.font = "800 64px Anek, sans-serif"; x.fillText(rs(o.amount), c.width / 2, 88); x.font = "700 32px Anek, sans-serif"; x.fillText(o.upi.name, c.width / 2, 138, c.width - 40);
     qr = c.toDataURL("image/png");
+    const f = new File([await new Promise((ok) => c.toBlob(ok, "image/png"))], `LOKI-EXPLAINS-${o.amount}.png`, { type: "image/png" });
+    if (navigator.canShare?.({ files: [f] })) pic = f;   // the phone can hand the photo straight to a UPI app
   } catch {}
-  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${qr ? `<p class="pre">${esc(T.uSteps(rs(o.amount)))}</p><img class="qr" id="qr" src="${qr}" alt="UPI QR ${rs(o.amount)}"><a class="go" id="qs" href="${qr}" download="LOKI-EXPLAINS-${o.amount}.png">${T.uSave}</a><p class="hint">${T.uQr}</p>` : ""}
+  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${qr ? `<p class="pre">${esc((pic ? T.uStepsA : T.uSteps)(rs(o.amount)))}</p>${pic ? `<button class="qb" id="qp" type="button" aria-label="${T.uApps}"><img class="qr" id="qr" src="${qr}" alt=""></button><button class="go" id="qa" type="button">${T.uApps}</button>` : `<img class="qr" id="qr" src="${qr}" alt="UPI QR ${rs(o.amount)}">`}<a class="${pic ? "lnk" : "go"}" id="qs" href="${qr}" download="LOKI-EXPLAINS-${o.amount}.png">${T.uSave}</a><p class="hint">${T.uQr}</p>` : ""}
     <div class="cf"><p><b>${T.uAlt}</b></p><p>${esc(T.uAltP(rs(o.amount)))}</p><b id="ui" style="user-select:all">${esc(o.upi.id)}</b><small>${esc(o.upi.name)}</small><button class="lnk" id="uc" type="button">${T.uCopy}</button></div>
     <form><h3>${T.uDone}</h3><label>${T.uUtr}<small>${T.uUtrP}</small><input name="utr" inputmode="numeric" autocomplete="off" maxlength="16" required></label><p class="hint">${esc(T.uTo(o.email))}</p>${ERR}<button class="go">${T.uSend}</button></form>`);
+  if (pic) $("#qp").onclick = $("#qa").onclick = () => navigator.share({ files: [pic] }).catch((e) => { if (e.name !== "AbortError") $("#qs").click(); });
   if ($("#qs")) $("#qs").addEventListener("click", (e) => { const l = e.currentTarget; setTimeout(() => (l.textContent = T.uSaved), 400); });
   $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("#ui")); } };
   let seen = 0;
