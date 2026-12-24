@@ -2,6 +2,10 @@
 // The admin page can replace any of these; "-" hides an item.
 window.TEXT = {
  "te": {
+  "valid": "Validity: కొన్న రోజు నుంచి {0} నెలలు చూడవచ్చు.",
+  "until": "{0} వరకు చూడవచ్చు.",
+  "ran": "మీ validity {0} న అయిపోయింది. మళ్లీ చూడాలంటే మళ్లీ కొనండి.",
+  "err_expired": "మీ validity అయిపోయింది. మళ్లీ చూడాలంటే ఇదే email తో మళ్లీ కొనండి.",
   "emAsk": "ఈ email సరైనదేనా? Videos open చేసే link, OTP ఇక్కడికే వస్తాయి.",
   "emYes": "అవును, ముందుకు",
   "emEdit": "Email మార్చండి",
@@ -177,6 +181,10 @@ window.TEXT = {
   "err_link": "ఈ link ఒకసారే పనిచేస్తుంది. OTP తో login అవ్వండి."
  },
  "en": {
+  "valid": "Validity: watch for {0} months from the day you buy.",
+  "until": "You can watch until {0}.",
+  "ran": "Your validity ended on {0}. Buy again to keep watching.",
+  "err_expired": "Your validity has ended. Buy again with the same email to keep watching.",
   "emAsk": "Is this email right? The link and OTP for your videos go here.",
   "emYes": "Yes, continue",
   "emEdit": "Change email",
@@ -352,4 +360,4 @@ window.TEXT = {
   "err_link": "That link works only once. Log in with an OTP."
  }
 };
-window.TEXT_GROUPS = [["Paina kanipinchedi", ["h1", "drag", "once", "all", "none", "noneP", "wa"]], ["Video ela tayaravutundi", ["mkH", "mkP", "s0", "m0", "script", "s1", "m1", "s2", "m2", "s3", "m3", "s4", "m4", "cap"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next", "share", "shareT"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "cont", "seen", "seenN", "nextV", "locked", "ends"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty", "inst"]], ["UPI payment", ["w1pU", "w2U", "w2pU", "a3U", "emailHintU", "helpPU", "termsU", "privacyU", "uH", "uSteps", "uQr", "uId", "uCopy", "uCopied", "uDone", "uUtr", "uUtrP", "uTo", "uSend", "uWaitH", "uWaitP", "uWaitM", "uWaitN", "uOkH", "uOkP", "uOkB", "uNoH", "uNoP", "uNoB"]], ["Payment", ["email", "emailHint", "emAsk", "emYes", "emEdit", "emFix", "payHelp", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_old", "err_otp", "err_server", "err_coupon"]]];
+window.TEXT_GROUPS = [["Paina kanipinchedi", ["h1", "drag", "once", "all", "none", "noneP", "wa"]], ["Video ela tayaravutundi", ["mkH", "mkP", "s0", "m0", "script", "s1", "m1", "s2", "m2", "s3", "m3", "s4", "m4", "cap"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next", "share", "shareT"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "cont", "seen", "seenN", "nextV", "locked", "ends", "valid", "until", "ran"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty", "inst"]], ["UPI payment", ["w1pU", "w2U", "w2pU", "a3U", "emailHintU", "helpPU", "termsU", "privacyU", "uH", "uSteps", "uQr", "uId", "uCopy", "uCopied", "uDone", "uUtr", "uUtrP", "uTo", "uSend", "uWaitH", "uWaitP", "uWaitM", "uWaitN", "uOkH", "uOkP", "uOkB", "uNoH", "uNoP", "uNoB"]], ["Payment", ["email", "emailHint", "emAsk", "emYes", "emEdit", "emFix", "payHelp", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_expired", "err_old", "err_otp", "err_server", "err_coupon"]]];

@@ -43,6 +43,8 @@ async function load() {
 }
 const off = (v) => Math.floor((1 - v.price / v.mrp) * 100) || 1;
 const till = (v) => (v.ends ? `<p class="till">${esc(T.ends(new Date(v.ends + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })))}</p>` : "");
+const dayOf = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const valid = (s) => (s.owned ? (s.until ? `<p>${esc(T.until(dayOf(s.until)))}</p>` : "") : `${s.until ? `<p class="err">${esc(T.ran(dayOf(s.until)))}</p>` : ""}${s.months ? `<p class="till">${esc(T.valid(s.months))}</p>` : ""}`);
 const price = (v) => `<div class="price"><span class="now">${rs(v.price)}</span>${v.mrp > v.price ? `<s class="was" aria-label="${T.was(rs(v.mrp))}">${rs(v.mrp)}</s><span class="off">${T.off(off(v))}</span>` : ""}</div>`;
 const buyBtn = (s) => `<button class="go" data-buy="${s.id}" ${s.owned || C.ready ? "" : "disabled"}>${s.owned ? T.see : C.ready ? T.buy(rs(s.price)) : T.soon}</button>`;
 const cover = (v) => (v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/oardefault.jpg" data-alt="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="" loading="lazy">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : "");
@@ -78,17 +80,17 @@ function draw() {
   const first = C.seasons.find((s) => !s.owned) || C.seasons[0];
   // Offer photo: opens its link, or the season on sale when it has none.
   if ($("#offimg")) $("#offimg").innerHTML = b.on && b.img ? ((i) => b.url && !own ? `<a class="offimg" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${i}</a>` : first ? `<button class="offimg" data-buy="${first.id}">${i}</button>` : `<div class="offimg">${i}</div>`)(`<img src="${esc(b.img)}" alt="${esc(bt || first?.title || w.name)}">`) : "";
-  $("#deal").innerHTML = first ? `<p class="for">${esc(first.title)}</p>${first.owned ? `<p class="have">${T.have}</p>` : price(first)}${buyBtn(first)}<p>${T.once}</p>${first.owned ? "" : till(first)}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
+  $("#deal").innerHTML = first ? `<p class="for">${esc(first.title)}</p>${first.owned ? `<p class="have">${T.have}</p>` : price(first)}${buyBtn(first)}<p>${T.once}</p>${valid(first)}${first.owned ? "" : till(first)}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
   $("#dock").innerHTML = first && !first.owned ? `<b>${esc(first.title)}</b>${buyBtn(first).replace(/>[^<]*</, `>${C.ready ? T.pay(rs(first.price)) : T.soon}<`)}` : ""; $("#dock").hidden = !first || first.owned;
   $("#nav").hidden = C.examples.length < 3;
   $("#ex").innerHTML = C.examples.length ? `<div class="reel">${C.examples.map((v) => `<button data-v="${v.id}">${cover(v)}<span>${esc(v.title)}</span></button>`).join("")}</div>` : `<button class="pic" id="ytb"><span>${T.exBtn}</span></button>`;
   if ($("#ytb")) $("#ytb").onclick = (e) => { const f = document.createElement("iframe"); f.className = "ytf"; f.src = "https://www.youtube-nocookie.com/embed/videoseries?list=UUEnB8L003Sic4BbcTqh4IbA&playsinline=1"; f.title = "YouTube"; f.allow = "encrypted-media; picture-in-picture"; f.allowFullscreen = true; e.currentTarget.replaceWith(f); };
   $("#sep").hidden = !C.seasons.length;
   if (first && !shown.size) shown.add(first.id);
-  $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + till(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? "" : buyBtn(s)}</div>
+  $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + till(s)}${valid(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? "" : buyBtn(s)}</div>
     <details ${s.owned || shown.has(s.id) ? "open" : ""} data-id="${s.id}"><summary>${T.count(s.lessons.length)}${((n) => (n ? `<span class="ok"> ${esc(T.seenN(n))}</span>` : ""))(s.lessons.filter((v) => (s.owned || v.free) && doneV(v)).length)}</summary><ol class="less">${s.lessons.map((v, i) => {
       const can = s.owned || v.free, at = can ? seenTo(v) : 0;
-      const t = `<span class="tn">${cover(v) || `<b>${i + 1}</b>`}${v.duration ? `<i>${time(v.duration)}</i>` : ""}${at ? `<u style="width:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em>${can && !at && doneV(v) ? `<span class="ok">✓ ${T.seen}</span>` : ""}</span>`;
+      const t = `<span class="tn">${cover(v) || i + 1}${at ? `<u style="--at:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<span class="mt"><em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em>${v.duration ? `<span>${time(v.duration)}</span>` : ""}${can && !at && doneV(v) ? `<span class="ok">✓ ${T.seen}</span>` : ""}</span></span>`;
       return `<li><button data-${can ? "v" : "buy"}="${can ? v.id : s.id}">${t}</button></li>`;
     }).join("")}</ol></details></article>`).join("") || `<p class="big">${T.none}</p>`;
   $$("#se details").forEach((d) => (d.ontoggle = () => shown[d.open ? "add" : "delete"](d.dataset.id)));
@@ -142,7 +144,7 @@ const mailBox = (v = "") => `<label>${T.email}<small>${T.emailHint}</small><inpu
 function offer(id) {
   const w = waiting(); if (w?.season === id && w.sent && C.upi) return upiWait(w);
   const s = season(id); let code = "";
-  show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
+  show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${valid(s)}${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
   if ($("#had")) $("#had").onclick = () => login();
   if (!C.ready) return;
   // A wrong address gets neither the link nor the OTP, so it is read back once before paying.
@@ -308,7 +310,7 @@ function full(r) {
 }
 function account() {
   const own = C.seasons.filter((s) => s.owned);
-  show(`<h2 id="sheetT">${T.account}</h2><p><b>${esc(C.me?.email)}</b><br>${T.acP}</p>${own.length ? `<p>${T.acHave}</p>${own.map((s) => `<button class="go" data-own="${s.id}">${esc(s.title)}</button>`).join("")}` : `<p>${T.acNone}</p>`}<button class="lnk" id="out">${T.out}</button>`);
+  show(`<h2 id="sheetT">${T.account}</h2><p><b>${esc(C.me?.email)}</b><br>${T.acP}</p>${own.length ? `<p>${T.acHave}</p>${own.map((s) => `<button class="go" data-own="${s.id}">${esc(s.title)}</button>${s.until ? `<p class="hint">${esc(T.until(dayOf(s.until)))}</p>` : ""}`).join("")}` : `<p>${T.acNone}</p>`}<button class="lnk" id="out">${T.out}</button>`);
   $$("[data-own]", sheet).forEach((b) => (b.onclick = () => { sheet.close(); goTo(b.dataset.own); }));
   $("#out").onclick = async () => { try { await api("logout", {}); } catch {} await load(); sheet.close(); };
 }
@@ -344,7 +346,8 @@ play.addEventListener("close", () => { if (play.open) return; const v = $("video
 function page() {
   const k = location.hash.slice(1); if (!PAGES.includes(k)) return;
   const text = { about: C.about || T.about, terms: T.terms, privacy: T.privacy, refund: C.refund || T.empty, contact: [C.support, C.address].filter(Boolean).join("\n\n") || T.empty }[k];
-  show(`<h2 id="sheetT">${T["p" + k[0].toUpperCase() + k.slice(1)]}</h2><p class="pre">${esc(text)}</p>${k === "contact" && C.support ? `<a class="go" href="mailto:${esc(C.support)}">${esc(C.support)}</a>` : ""}`);
+  const rules = k === "terms" ? C.seasons.filter((s) => s.months).map((s) => `\n\n${s.title}: ${T.valid(s.months)}`).join("") : "";
+  show(`<h2 id="sheetT">${T["p" + k[0].toUpperCase() + k.slice(1)]}</h2><p class="pre">${esc(text + rules)}</p>${k === "contact" && C.support ? `<a class="go" href="mailto:${esc(C.support)}">${esc(C.support)}</a>` : ""}`);
 }
 addEventListener("hashchange", () => { opened(); page(); });
 words(); if (C.site?.colors) window.THEME(C.site.colors); load().then(async () => { showSteps.observe($(".view")); if (await opened()) return; page(); const w = waiting(); if (w?.sent && !sheet.open) upiCheck(w); });

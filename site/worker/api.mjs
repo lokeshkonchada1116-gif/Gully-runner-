@@ -153,16 +153,22 @@ async function sendOtp(email, ip, origin) {
 }
 
 /* ---------- purchases ---------- */
-async function owned(email, s) {
+// How long a purchase lasts: whole months from the day it was bought, to the end of that day in India. 0 means for good.
+const lasts = (months, from) => { if (!months) return 0; const d = new Date(from + 330 * 60e3), day = d.getUTCDate(), e = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1)); e.setUTCDate(Math.min(day, new Date(Date.UTC(e.getUTCFullYear(), e.getUTCMonth() + 1, 0)).getUTCDate())); return e.getTime() + DAY - 1000 - 330 * 60e3; };
+const alive = (r) => !r.until || r.until > Date.now(), until = (r) => r.until || Infinity;
+const day = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+async function bought(email, s) {   // everything ever bought, run out or not
   const { blobs } = await db().list({ prefix: `own/${eh(email)}/` });
-  const recs = await Promise.all(blobs.map((b) => get(b.key)));
-  return recs.filter((r) => r && (!r.test || isTest(s))).map((r) => r.season);   // test payments stop counting once live keys are in
+  return (await Promise.all(blobs.map((b) => get(b.key)))).filter((r) => r && (!r.test || isTest(s)));   // test payments stop counting once live keys are in
+}
+async function owned(email, s) {
+  return (await bought(email, s)).filter(alive).map((r) => r.season);
 }
 async function grant(o, paymentId) {
-  const rec = { season: o.season, order: o.id, payment: paymentId, test: !!o.test, at: Date.now() };
+  const rec = { season: o.season, order: o.id, payment: paymentId, test: !!o.test, at: Date.now(), until: lasts(o.months, Date.now()) };   // o.months is what the buyer was promised
   const key = `own/${eh(o.email)}/${o.season}`;
   const old = await get(key);
-  if (!old || (old.test && !rec.test)) await db().setJSON(key, rec);
+  if (!old || (old.test && !rec.test) || (old.order !== o.id && until(rec) > until(old))) await db().setJSON(key, rec);
   await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
   if (o.coupon) await db().set(`cuse/${o.coupon}/${o.id}`, "1");
   await db().delete(`pend/${eh(o.email)}/${o.id}`);
@@ -317,12 +323,12 @@ async function publicPost(path, req, ip) {
       const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
       if (by === "upi") {
         if ((await claims(email)).some((c) => c.season === v.id)) throw new Fail(409, "upiwait", WAIT);
-        const o = { id: "upi_" + rid(), email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: false, state: "new", at: Date.now() };
+        const o = { id: "upi_" + rid(), email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: false, months: v.months || 0, state: "new", at: Date.now() };
         await db().setJSON("order/" + o.id, o);
         return json({ upi: { id: s.upiId, name: s.upiName || s.name || "LOKI EXPLAINS" }, order: o.id, season: v.id, amount: due, title: v.title, email });
       }
       const r = await rzp(s, "/orders", { amount: due * 100, currency: "INR", receipt: v.id, notes: { item: v.title.slice(0, 200) } });
-      const o = { id: r.id, email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: isTest(s), at: Date.now() };
+      const o = { id: r.id, email, season: v.id, title: v.title, amount: due, coupon: cp?.code || "", test: isTest(s), months: v.months || 0, at: Date.now() };
       await db().setJSON("order/" + o.id, o);
       await db().set(`pend/${eh(email)}/${o.id}`, "1");
       return json({ key: s.rzpId, order: o.id, amount: due * 100, title: v.title, email });
@@ -404,6 +410,8 @@ async function publicPost(path, req, ip) {
       await limit("otp-ask", ip, 30, 3600e3);
       await recover(email, s);
       if (!(await owned(email, s)).length && (await claims(email)).length) throw new Fail(409, "upiwait", WAIT);
+      const had = (await owned(email, s)).length ? [] : await bought(email, s);
+      if (had.length) throw new Fail(403, "expired", "మీ validity అయిపోయింది. మళ్లీ చూడాలంటే ఇదే email తో మళ్లీ కొనండి.");
       if (!(await owned(email, s)).length)
         throw new Fail(404, "none", "ఈ email తో ఇంకా కొనలేదు. Payment చేసినప్పుడు ఇచ్చిన email రాయండి.");
       await sendOtp(email, ip, new URL(req.url).origin);
@@ -482,7 +490,8 @@ async function publicPost(path, req, ip) {
 // The email whose button logs the buyer in once and opens what they bought.
 async function accessMail(o, s, url) {
   const link = `${url.origin}/#open=${await sign({ k: "l", e: o.email, s: o.season, n: rid(), x: Date.now() + 7 * DAY })}`;
-  const t = [`${o.amount ? `మీ ₹${o.amount} payment confirm అయింది. ` : ""}${o.title} videos open అయ్యాయి.`, "కింద button నొక్కితే నేరుగా login అయి videos చూడవచ్చు."], end = "ఈ button ఒకసారే, 7 రోజుల లోపు పనిచేస్తుంది. దీన్ని ఎవరికీ పంపకండి. తర్వాత ఇదే email, OTP తో login అవ్వండి.";
+  const rec = await get(`own/${eh(o.email)}/${o.season}`), last = rec?.until ? ` ${day(rec.until)} వరకు చూడవచ్చు.` : "";
+  const t = [`${o.amount ? `మీ ₹${o.amount} payment confirm అయింది. ` : ""}${o.title} videos open అయ్యాయి.${last}`, "కింద button నొక్కితే నేరుగా login అయి videos చూడవచ్చు."], end = "ఈ button ఒకసారే, 7 రోజుల లోపు పనిచేస్తుంది. దీన్ని ఎవరికీ పంపకండి. తర్వాత ఇదే email, OTP తో login అవ్వండి.";
   return { subject: `మీ videos open అయ్యాయి - ${s.name || "LOKI EXPLAINS"}`, text: [...t, link, end].join("\n\n"), html: letter(t, "Videos చూడండి", link, end) };
 }
 async function adminPost(path, req, url) {
@@ -549,7 +558,9 @@ async function adminPost(path, req, url) {
     if (!Number.isInteger(mrp) || mrp < price || mrp > 100000) throw new Fail(400, "bad", "Original price, offer price kante takkuva undakudadu.");
     if (b.ends && !/^\d{4}-\d\d-\d\d$/.test(b.ends)) throw new Fail(400, "bad", "Offer date sarigga ledu.");
     if (b.cover && !HEX.test(b.cover)) throw new Fail(400, "bad", "Photo sarigga ledu.");
-    const v = { id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    const months = b.months === undefined ? old?.months || 0 : Number(b.months || 0);
+    if (!Number.isInteger(months) || months < 0 || months > 60) throw new Fail(400, "bad", "Validity 0 nunchi 60 nelalu varaku undali.");
+    const v = { months, id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
     await db().setJSON("season/" + v.id, v);
     return json({ id: v.id });
   }
@@ -680,7 +691,7 @@ async function adminPost(path, req, url) {
     if (!own.length && !pend.length) throw new Fail(404, "none", "Paatha email tho emi konaledu. Sales list lo chudandi.");
     for (const x of own) {
       const rec = await get(x.key), k = `own/${eh(to)}/${rec.season}`, have = await get(k);
-      if (!have || (have.test && !rec.test)) await db().setJSON(k, rec);
+      if (!have || (have.test && !rec.test) || until(rec) > until(have)) await db().setJSON(k, rec);
       await db().delete(x.key);
     }
     for (const x of pend) {
@@ -701,7 +712,9 @@ async function adminPost(path, req, url) {
   }
   if (path === "admin/resend") {
     const x = /^\w{6,60}$/.test(b.id) && (await get("sale/" + b.id)), s = await settings();
-    if (!x || !(await get(`own/${eh(x.email)}/${x.season}`))) throw new Fail(404, "gone", "Ee order ki access ledu. Page refresh cheyandi.");
+    const own = x && (await get(`own/${eh(x.email)}/${x.season}`));
+    if (!own) throw new Fail(404, "gone", "Ee order ki access ledu. Page refresh cheyandi.");
+    if (!alive(own)) throw new Fail(400, "bad", "Ee customer validity ayipoyindi. Malli ivvali ante Free access lo ivvandi.");
     const m = await accessMail(x, s, url);
     await sendMail(s, x.email, m.subject, m.text, m.html);
     return json({ email: x.email });
@@ -744,7 +757,7 @@ async function adminPost(path, req, url) {
   if (path === "admin/grant") {
     const email = goodEmail(b.email), v = HEX.test(b.season) && (await get("season/" + b.season));
     if (!v) throw new Fail(404, "gone", "Season enchukondi.");
-    await grant({ id: "manual_" + rid(), email, season: v.id, title: v.title, amount: 0, manual: true }, "");
+    await grant({ id: "manual_" + rid(), email, season: v.id, title: v.title, amount: 0, manual: true, months: v.months || 0 }, "");
     return json({ ok: true });
   }
   throw new Fail(404, "none", "Not found");
@@ -762,12 +775,12 @@ export default async (req, context) => {
       }
       if (path === "catalog") {
         const [all, groups, s, who, words, cps] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/")]);
-        const own = who ? await owned(who.email, s) : [], shown = all.filter(ready);
+        const mine = who ? await bought(who.email, s) : [], own = mine.filter(alive).map((r) => r.season), end = (id) => mine.find((r) => r.season === id)?.until || 0, shown = all.filter(ready);
         const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
         return json({
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
-          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
+          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
           coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
         });
       }
@@ -783,7 +796,7 @@ export default async (req, context) => {
           bank: { url: s.bankKey ? `${url.origin}/api/bank-sms/${s.bankKey}` : "", on: !!s.bankOn, ok: !!(await get("bank-ok")), last: await get("bank-last") },
           checks: (await Promise.all((await db().list({ prefix: "chk/" })).blobs.slice(-200).map(async (x) => get("order/" + (await db().get(x.key)))))).filter((o) => o && o.state === "chk").sort((x, y) => y.paidAt - x.paidAt).slice(0, 50).map(({ id, email, amount, utr, paidAt }) => ({ id, email, amount, utr, at: paidAt })),
           claims: (await claims()).sort((a, b) => a.paidAt - b.paidAt).map(({ id, email, title, amount, coupon, utr, paidAt }) => ({ id, email, title, amount, coupon, utr, at: paidAt })),
-          sales: sales.slice(0, 200).map(({ order, email, title, amount, at, test, manual, coupon, payment }) => ({ id: order, email, title, amount, at, test, manual, coupon, payment })),
+          sales: sales.slice(0, 200).map(({ order, email, title, amount, at, test, manual, coupon, payment, until }) => ({ id: order, email, title, amount, at, until, test, manual, coupon, payment })),
         });
       }
     }
