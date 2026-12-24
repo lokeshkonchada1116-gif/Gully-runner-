@@ -1,0 +1,42 @@
+import { createPiperPhonemize } from "https://cdn.jsdelivr.net/npm/@mintplex-labs/piper-tts-web@1.0.5/dist/piper-o91UDS6e.js";
+import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/esm/ort.wasm.min.js";
+const HF = "https://huggingface.co/rhasspy/piper-voices/resolve/main/", W = "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize";
+ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.18.0/dist/";
+let cur, S, C;
+async function file(u, big) {
+  let c; try { c = await caches.open("voices"); const h = await c.match(u); if (h) return h } catch {}
+  const r = await fetch(u); if (!r.ok) throw Error("download " + r.status);
+  let buf; if (big && r.body) {
+    const tot = +r.headers.get("content-length") || 63e6, parts = []; let n = 0; const rd = r.body.getReader();
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; postMessage({ dl: Math.min(1, n / tot), mb: n / 1e6 }) }
+    buf = new Blob(parts);
+  } else buf = await r.blob();
+  try { await c.put(u, new Response(buf)) } catch {}
+  return new Response(buf);
+}
+async function load(path) {
+  if (cur === path) return; cur = null; if (S) { await S.release?.(); S = null }
+  C = await (await file(HF + path + ".onnx.json")).json();
+  S = await ort.InferenceSession.create(await (await file(HF + path + ".onnx", true)).arrayBuffer(), { executionProviders: ["wasm"] }); cur = path;
+}
+const ids = t => new Promise(async (ok, no) => {
+  try {
+    const m = await createPiperPhonemize({ print: d => ok(JSON.parse(d).phoneme_ids), printErr: e => no(Error(e)), locateFile: u => u.endsWith(".wasm") ? W + ".wasm" : u.endsWith(".data") ? W + ".data" : u });
+    m.callMain(["-l", C.espeak.voice, "--input", JSON.stringify([{ text: t }]), "--espeak_data", "/espeak-ng-data"]);
+  } catch (e) { no(e) }
+});
+function split(t, max = 220) { const o = []; for (const s of t.match(/[^.!?।\n]+[.!?।]*/g) || []) { let c = ""; for (const w of s.trim().split(/\s+/)) { if ((c + " " + w).length > max && c) { o.push(c); c = "" } c = c ? c + " " + w : w } if (/[\p{L}\p{N}]/u.test(c)) o.push(c) } return o }
+function wav(f, sr) { const b = new DataView(new ArrayBuffer(44 + f.length * 2)), w = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0))); w(0, "RIFF"); b.setUint32(4, 36 + f.length * 2, true); w(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, sr, true); b.setUint32(28, sr * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); w(36, "data"); b.setUint32(40, f.length * 2, true); for (let i = 0; i < f.length; i++) b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i])) * 32767, true); return new Blob([b.buffer], { type: "audio/wav" }) }
+onmessage = async ({ data: d }) => {
+  try {
+    await load(d.path); if (d.op === "load") return postMessage({ ready: 1 });
+    const sr = C.audio.sample_rate, ps = split(d.text), out = []; if (!ps.length) throw Error("empty");
+    for (let i = 0; i < ps.length; i++) {
+      const x = await ids(ps[i]), n = C.inference, f = { input: new ort.Tensor("int64", BigInt64Array.from(x, BigInt), [1, x.length]), input_lengths: new ort.Tensor("int64", BigInt64Array.of(BigInt(x.length)), [1]), scales: new ort.Tensor("float32", Float32Array.of(n.noise_scale, n.length_scale / d.speed, n.noise_w), [3]) };
+      if (C.num_speakers > 1) f.sid = new ort.Tensor("int64", BigInt64Array.of(0n), [1]);
+      const r = await S.run(f); out.push(r[S.outputNames[0]].data, new Float32Array(sr * .28)); postMessage({ part: (i + 1) / ps.length });
+    }
+    const a = new Float32Array(out.reduce((s, x) => s + x.length, 0)); let o = 0, pk = 0; for (const x of out) { a.set(x, o); o += x.length } for (const v of a) pk = Math.max(pk, Math.abs(v)); if (pk) for (let i = 0; i < a.length; i++) a[i] *= .92 / pk;
+    postMessage({ wav: wav(a, sr) });
+  } catch (e) { postMessage({ error: String(e && e.message || e) }) }
+};
