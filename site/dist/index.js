@@ -139,6 +139,54 @@ ${body("text/html", html)}--${edge}--\r
 // worker/setup-hash.mjs
 var setup_hash_default = "85e13eba4cd3709b59a31587ae688efd8133f4264dea02b9ff16a15490da29ba";
 
+// worker/push.js
+var te = new TextEncoder();
+var S = /* @__PURE__ */ __name(() => crypto.subtle, "S");
+var EC = { name: "ECDH", namedCurve: "P-256" };
+var SIG = { name: "ECDSA", namedCurve: "P-256" };
+var b64u = /* @__PURE__ */ __name((u) => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""), "b64u");
+var un = /* @__PURE__ */ __name((s) => Uint8Array.from(atob(String(s).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)), "un");
+var cat = /* @__PURE__ */ __name((...a) => {
+  const o = new Uint8Array(a.reduce((n, x) => n + x.length, 0));
+  let i = 0;
+  for (const x of a) {
+    o.set(x, i);
+    i += x.length;
+  }
+  return o;
+}, "cat");
+async function newKeys() {
+  const k = await S().generateKey(SIG, true, ["sign", "verify"]);
+  return { jwk: await S().exportKey("jwk", k.privateKey), pub: b64u(await S().exportKey("raw", k.publicKey)) };
+}
+__name(newKeys, "newKeys");
+var hkdf = /* @__PURE__ */ __name(async (salt, ikm, info, n) => new Uint8Array(await S().deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, await S().importKey("raw", ikm, "HKDF", false, ["deriveBits"]), n * 8)), "hkdf");
+async function seal(sub, text) {
+  const ua = un(sub.p256dh), auth = un(sub.auth), mine = await S().generateKey(EC, true, ["deriveBits"]), pub2 = new Uint8Array(await S().exportKey("raw", mine.publicKey));
+  const shared = new Uint8Array(await S().deriveBits({ name: "ECDH", public: await S().importKey("raw", ua, EC, false, []) }, mine.privateKey, 256));
+  const ikm = await hkdf(auth, shared, cat(te.encode("WebPush: info\0"), ua, pub2), 32), salt = crypto.getRandomValues(new Uint8Array(16));
+  const key = await S().importKey("raw", await hkdf(salt, ikm, te.encode("Content-Encoding: aes128gcm\0"), 16), "AES-GCM", false, ["encrypt"]);
+  const iv = await hkdf(salt, ikm, te.encode("Content-Encoding: nonce\0"), 12);
+  const ct = new Uint8Array(await S().encrypt({ name: "AES-GCM", iv }, key, cat(te.encode(text), new Uint8Array([2]))));
+  return cat(salt, new Uint8Array([0, 0, 16, 0, pub2.length]), pub2, ct);
+}
+__name(seal, "seal");
+async function push(sub, msg, keys, site) {
+  const part = /* @__PURE__ */ __name((o) => b64u(te.encode(JSON.stringify(o))), "part");
+  const head = part({ typ: "JWT", alg: "ES256" }) + "." + part({ aud: new URL(sub.endpoint).origin, exp: Math.floor(Date.now() / 1e3) + 12 * 3600, sub: site });
+  const sig = await S().sign({ name: "ECDSA", hash: "SHA-256" }, await S().importKey("jwk", keys.jwk, SIG, false, ["sign"]), te.encode(head));
+  const r = await fetch(sub.endpoint, {
+    method: "POST",
+    redirect: "manual",
+    signal: AbortSignal.timeout(8e3),
+    body: await seal(sub, JSON.stringify(msg)),
+    headers: { authorization: `vapid t=${head}.${b64u(sig)}, k=${keys.pub}`, "content-encoding": "aes128gcm", "content-type": "application/octet-stream", ttl: "86400", urgency: "high" }
+  });
+  await r.body?.cancel();
+  return r.status;
+}
+__name(push, "push");
+
 // worker/api.mjs
 var PART = 4 * 1024 * 1024;
 var DAY = 864e5;
@@ -359,21 +407,60 @@ async function owned(email, s) {
   return (await bought(email, s)).filter(alive).map((r) => r.season);
 }
 __name(owned, "owned");
+var SITE = "";
+var pushKeys = /* @__PURE__ */ __name(async () => await get("push-key") || (await db().setJSON("push-key", await newKeys(), { onlyIfNew: true }), get("push-key")), "pushKeys");
+var PUSH_HOST = /^(fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|web\.push\.apple\.com|[\w.-]+\.notify\.windows\.com)$/;
+async function tell(title, body2, tag, only) {
+  try {
+    const subs = (await list("push/")).filter((x) => !only || x.id === only);
+    if (!subs.length) return 0;
+    const keys = await pushKeys();
+    return (await Promise.all(subs.map(async (x) => {
+      try {
+        const st = await push(x, { title, body: body2, tag, url: "/admin" }, keys, SITE);
+        if (st === 404 || st === 410) await db().delete("push/" + x.id);
+        else if (st >= 300) console.error("push", st);
+        return st < 300;
+      } catch (e) {
+        console.error("push", e.message);
+        return false;
+      }
+    }))).filter(Boolean).length;
+  } catch (e) {
+    console.error("push", e.message);
+    return 0;
+  }
+}
+__name(tell, "tell");
+async function sold(o) {
+  const all = (await list("sale/")).filter((x) => !x.manual && !x.test);
+  await tell(`${o.test ? "Test: " : ""}\u20B9${o.amount} vachindi! ${o.title}`, `${o.email} konnaru. Ippati varaku ${all.length} sales, \u20B9${all.reduce((n, x) => n + x.amount, 0).toLocaleString("en-IN")}.`, "sale-" + o.id);
+}
+__name(sold, "sold");
 async function grant(o, paymentId) {
   const rec = { season: o.season, order: o.id, payment: paymentId, test: !!o.test, at: Date.now(), until: lasts(o.months, Date.now()) };
   const key = `own/${eh(o.email)}/${o.season}`;
   const old = await get(key);
   if (!old || old.test && !rec.test || old.order !== o.id && until(rec) > until(old)) await db().setJSON(key, rec);
-  await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
+  const { modified } = await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
   if (o.coupon) await db().set(`cuse/${o.coupon}/${o.id}`, "1");
   await db().delete(`pend/${eh(o.email)}/${o.id}`);
+  return modified;
 }
 __name(grant, "grant");
 async function settle(s, o, p) {
   if (p.order_id !== o.id || p.amount !== o.amount * 100 || p.currency !== "INR") return false;
   if (p.status === "authorized") p = await rzp(s, `/payments/${p.id}/capture`, { amount: p.amount, currency: "INR" });
   if (p.status !== "captured") return false;
-  await grant(o, p.id);
+  if (await grant(o, p.id)) {
+    await sold(o);
+    const t = [`Rs ${o.amount} Razorpay lo vachindi (${o.title}).`, `Payment ID: ${p.id}`, `${o.email} ki videos open ayyayi. Meeru emi cheyakkarledu.`];
+    try {
+      await sendMail(s, s.gmail, `${o.test ? "Test: " : ""}Rs ${o.amount} vachindi - ${o.title}`.replace(/[\r\n]/g, " "), t.join("\n\n"), letter(t, "Admin open cheyandi", SITE + "/admin"));
+    } catch (e) {
+      console.error("owner mail", e.message);
+    }
+  }
   return true;
 }
 __name(settle, "settle");
@@ -491,6 +578,7 @@ async function approve(o, utr, s, url) {
   await db().setJSON("order/" + o.id, c);
   await Promise.all(["chk/" + utr, o.utr && "chk/" + o.utr, claimKey(o)].filter(Boolean).map((k) => db().delete(k)));
   if (!(await db().set("auto/" + o.id, "1", { onlyIfNew: true })).modified) return true;
+  await sold(c);
   const post = /* @__PURE__ */ __name(async (to, m) => {
     try {
       await sendMail(s, to, m.subject, m.text, m.html);
@@ -586,6 +674,7 @@ async function publicPost(path, req, ip) {
       const c = { ...o, state: "wait", utr, paidAt: Date.now() };
       await db().setJSON("order/" + id, c);
       await db().setJSON(claimKey(o), c);
+      await tell(`\u20B9${o.amount} payment check cheyandi`, `${o.email} kattanu ani chepparu. UTR ${utr}. Dabbu vachindo chusi admin lo confirm cheyandi.`, "claim-" + id);
       try {
         const s = await settings(), url = new URL(req.url).origin + "/admin";
         await limit("upi-mail", "owner", 60, DAY);
@@ -616,6 +705,7 @@ async function publicPost(path, req, ip) {
       await db().setJSON(askKey(m.email, o.id), o);
       try {
         await limit("doubt-mail", "owner", 30, DAY);
+        await tell(`${o.name} doubt adigaru`, text.slice(0, 160), "doubt-" + o.id);
         const l = [`${o.name} oka doubt adigaru.`, text, "Admin lo Doubts open chesi answer ivvandi."];
         if (st.gmail) await sendMail(st, st.gmail, `Kotha doubt: ${o.name}`.replace(/[\r\n]/g, " "), l.join("\n\n") + "\n\n" + new URL(req.url).origin + "/admin", letter(l, "Admin open cheyandi", new URL(req.url).origin + "/admin"));
       } catch (e) {
@@ -1127,6 +1217,27 @@ async function adminPost(path, req, url) {
     }
     return json({ ok: true, mailed, email: o.email });
   }
+  if (path === "admin/push") {
+    if (b.off) {
+      await db().delete("push/" + sha(b.off).slice(0, 24));
+      return json({ ok: true });
+    }
+    let u;
+    try {
+      u = new URL(b.endpoint);
+    } catch {
+    }
+    const okHost = u && (u.protocol === "https:" && PUSH_HOST.test(u.hostname) || env("TEST_PUSH") && u.hostname === "localhost");
+    if (!okHost || u.href.length > 1e3 || !/^[\w-]{86,88}$/.test(b.p256dh) || !/^[\w-]{22,24}$/.test(b.auth)) throw new Fail(400, "bad", "Ee browser notifications ki saripovatledu. Chrome lo open cheyandi.");
+    const id = sha(b.endpoint).slice(0, 24), isNew = !await get("push/" + id);
+    if (isNew && (await list("push/")).length >= 8) throw new Fail(409, "many", "Ippatike 8 phones lo ON undi. Oka daanilo OFF cheyandi.");
+    if (isNew) await db().setJSON("push/" + id, { id, endpoint: b.endpoint, p256dh: b.p256dh, auth: b.auth, at: Date.now() });
+    if ((isNew || b.test) && !await tell("Notifications ON ayyayi", "Evaraina konagane ikkada ilaa vastundi.", "test", id)) {
+      if (isNew) await db().delete("push/" + id);
+      throw new Fail(502, "push", "Notification vellaledu. Konchem sepu aagi malli try cheyandi.");
+    }
+    return json({ ok: true });
+  }
   if (path === "admin/bank") {
     const s = await settings();
     if (b.act === "new") {
@@ -1151,6 +1262,7 @@ async function adminPost(path, req, url) {
 __name(adminPost, "adminPost");
 var api_default = /* @__PURE__ */ __name(async (req, context) => {
   const url = new URL(req.url), path = url.pathname.replace(/^\/api\//, ""), ip = context?.ip || "0";
+  SITE = url.origin;
   try {
     if (req.method === "GET") {
       let m;
@@ -1196,6 +1308,8 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
           videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })),
           partSize: PART,
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!await get("abackup") },
+          push: (await pushKeys()).pub,
+          pushIds: (await list("push/")).map((x) => x.id),
           asks: (await list("ask/")).sort((x, y) => y.open - x.open || (x.open ? x.last - y.last : y.last - x.last)).slice(0, 300).map((o) => ({ ...o, key: `${eh(o.email)}/${o.id}` })),
           reviews: (await list("rev/")).sort((x, y) => x.ok - y.ok || y.at - x.at).slice(0, 200),
           total: sales.filter((x) => !x.test).reduce((a, x) => a + x.amount, 0),

@@ -20,3 +20,15 @@ self.addEventListener("fetch", (e) => {
     return r && r.status < 500 ? r : hit;
   })());
 });
+// The owner's notifications: a sale, a payment to check, a doubt.
+self.addEventListener("push", (e) => {
+  let m = {}; try { m = e.data.json(); } catch {}
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(m.title || "LOKI EXPLAINS", { body: m.body || "", tag: m.tag || "loki", icon: "/icon-192.png", vibrate: [200, 90, 200], data: "/admin" }),
+    self.clients.matchAll({ type: "window" }).then((all) => all.forEach((c) => c.postMessage("news"))),
+  ]));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: "window" }).then((all) => { const c = all.find((x) => new URL(x.url).pathname.startsWith("/admin")); return c ? c.focus() : self.clients.openWindow("/admin"); }));
+});

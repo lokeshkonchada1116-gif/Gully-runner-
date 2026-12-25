@@ -55,6 +55,7 @@ function home() {
   $("#app").innerHTML = `${low.map((x) => `<p class="warn">${esc(x.title)} dhara ippudu <b>${rs(x.price)}</b> matrame. Test ayipothe marchandi. <button class="lnk" data-es="${x.id}">Dhara marchandi</button></p>`).join("")}${todo.every((t) => t[0]) ? "" : `<div class="box"><h2>Meeru cheyalsinavi</h2><ol class="todo">${todo.map(([ok, t, go]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${t}</span><b>Ayyindi</b>` : `<button class="lnk" data-go="${go}">${t}</button>`}</li>`).join("")}</ol></div>`}
   ${D.claims.length || s.payBy === "upi" ? `<div class="box" id="cl"><h2>Confirm cheyalsina payments${D.claims.length ? ` (${D.claims.length})` : ""}</h2>${D.claims.length ? `<p class="warn">Mundu mee bank leda UPI app lo dabbu vachindo, UTR kalisinda chudandi. Screenshot ni nammakandi.</p>` : "<p>Ippudu emi levu.</p>"}${D.claims.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${esc(x.title)}${x.coupon ? ", " + esc(x.coupon) : ""}, ${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><button class="go" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><div class="acts"><button class="lnk del" data-no="${x.id}">Dabbu raaledu</button></div></div>`).join("")}<p class="msg" id="cm" role="status"></p><button class="lnk" id="cr">Refresh</button></div>` : ""}
   ${D.checks.length ? `<details id="ck" class="box"><summary>Bank lo dorakani UTRs (${D.checks.length})</summary><p>Vallaki "payment raaledu" ani chupinchindi, meeku email pampaledu. Bank SMS raakunda dabbu nijanga vachi unte matrame access ivvandi.</p>${D.checks.map((x) => `<div class="card"><b>${rs(x.amount)}</b><p style="overflow-wrap:anywhere">UTR: <b>${esc(x.utr)}</b><br>${esc(x.email)}<br><small>${new Date(x.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</small></p><div class="acts"><button class="lnk" data-ok="${x.id}">Dabbu vachindi, access ivvandi</button><button class="lnk del" data-no="${x.id}">Teeseyandi</button></div></div>`).join("")}</details>` : ""}
+  <div class="box" id="nt"></div>
   ${s.payBy === "upi" ? bankBox() : ""}
   <div class="box"><p class="big">${rs(D.total)}</p><p>${D.count} sales</p></div>
   <button class="card" data-go="asks"><b>Doubts</b><em>${((n) => (n ? `${n} ki answer ivvali` : "Open"))(D.asks.filter((o) => o.open).length)}</em></button>
@@ -100,7 +101,7 @@ function home() {
   }));
   decide("[data-ok]", true, (x) => `Mee account lo ${rs(x.amount)} vachinda? UTR ${x.utr} kalisinda?`);
   decide("[data-no]", false, (x) => (x.chk ? `UTR ${x.utr} ni ee list nunchi teeseyala?` : `${x.email} payment raaledu ani email pampala?`));
-  bankSet();
+  bankSet(); bell();
   document.querySelectorAll("[data-rk],[data-rx]").forEach((b) => (b.onclick = async () => {
     const del = b.dataset.rx, r = D.reviews.find((y) => y.id === (del || b.dataset.rk)); if (del && !confirm("Ee review ni poorthiga teeseyala?")) return;
     b.disabled = true;
@@ -133,6 +134,39 @@ function home() {
 }
 
 /* ---------- UTR check with the bank's SMS ---------- */
+/* ---------- notifications on this phone ---------- */
+const raw = (k) => Uint8Array.from(atob(k.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+const mySub = async () => { try { return (await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()) || null; } catch { return null; } };
+const hexOf = async (t) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(t)))].map((x) => x.toString(16).padStart(2, "0")).join("").slice(0, 24);
+if (navigator.serviceWorker) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  // A sale came in while this page is open: show it, unless something is being typed.
+  navigator.serviceWorker.addEventListener("message", (e) => { if (e.data === "news" && where === null && D?.admin && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !document.querySelector("#set[open]")) start(); });
+}
+async function bell(say = "", bad = false) {
+  const n = $("#nt"); if (!n) return;
+  const can = "PushManager" in window && "Notification" in window && navigator.serviceWorker, sub = can && (await mySub()), on = sub && Notification.permission === "granted" && D.pushIds.includes(await hexOf(sub.endpoint));
+  if (!n.isConnected) return;
+  const head = `<h2>Phone notifications</h2>`, m = `<p class="msg ${bad ? "err" : "good"}" role="status">${esc(say)}</p>`;
+  if (!can) { n.innerHTML = head + `<p>${/iPhone|iPad/.test(navigator.userAgent) ? "iPhone lo mundu Share nokki 'Add to Home Screen' cheyandi, tarvata aa icon nunchi admin open cheyandi." : "Ee browser lo notifications raavu. Phone Chrome lo ee admin page ni open cheyandi."}</p>`; return; }
+  if (Notification.permission === "denied") { n.innerHTML = head + `<p class="warn">Notifications ki permission ivvaledu. Chrome paina address pakkana unna gurthu nokki, Permissions, Notifications lo Allow cheyandi. Tarvata page refresh cheyandi.</p>`; return; }
+  n.innerHTML = head + (on ? `<p class="good">Ee phone lo ON undi. Evaraina konagane, doubt adagagane ikkada vastundi.</p>${m}<div class="acts" style="display:flex;flex-wrap:wrap;gap:0 24px"><button class="lnk" data-n="test">Test notification pampandi</button><button class="lnk del" data-n="off">Ee phone lo OFF cheyandi</button></div>` : `<p>Evaraina season konagane ee phone lo notification vastundi. Website close chesi unna vastundi.</p>${m}<button class="go" data-n="on">Notifications ON cheyandi</button>`);
+  n.querySelectorAll("[data-n]").forEach((b) => (b.onclick = async () => {
+    const k = b.dataset.n; b.disabled = true;
+    try {
+      let x = await mySub();
+      if (k === "off") { await api("admin/push", { off: x.endpoint }); await x.unsubscribe(); D.pushIds = []; return bell("Ee phone lo OFF ayyindi."); }
+      if (k === "on") {
+        if ((await Notification.requestPermission()) !== "granted") return bell("Permission ivvaledu. Malli nokki Allow cheyandi.", true);
+        const reg = await navigator.serviceWorker.ready, key = raw(D.push), had = x?.options.applicationServerKey && new Uint8Array(x.options.applicationServerKey);
+        if (x && !(had && had.length === key.length && had.every((v, i) => v === key[i]))) { await x.unsubscribe(); x = null; }
+        x ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+      }
+      const j = x.toJSON(); await api("admin/push", { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, test: true });
+      D.pushIds.push(await hexOf(j.endpoint)); bell("Test notification pampam. Phone paina chudandi.");
+    } catch (e) { bell(e.message || "Malli try cheyandi.", true); }
+  }));
+}
 function bankBox() {
   const k = D.bank, w = k.last && new Date(k.last.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
   const st = !k.url ? "" : !k.on ? `<p class="warn">Ippudu OFF. Prathi UTR meere check cheyali.</p>` : k.ok ? `<p class="good">Pani chestundi. Correct UTR ayithe videos tane open avutayi, meeku email vastundi. Tappu UTR ki email raadu.</p>` : k.last ? `<p class="warn">Bank SMS vachindi kaani andulo UTR number ledu. Anduke inka prathi UTR meere check cheyali.</p>` : `<p class="warn">Inka bank SMS raaledu. Kinda steps chesi, mee UPI ID ki vere phone nunchi ₹1 pampi chudandi.</p>`;
