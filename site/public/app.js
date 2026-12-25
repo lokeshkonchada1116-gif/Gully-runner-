@@ -267,13 +267,14 @@ async function buy(id, email, code) {
 const waiting = (o) => { try { if (o === null) localStorage.removeItem("upi"); else if (o) localStorage.upi = JSON.stringify(o); return JSON.parse(localStorage.upi || "null"); } catch { return null; } };
 let qrJs;
 const loadQr = () => (qrJs ||= new Promise((ok) => { const s = document.createElement("script"); s.src = "qr.js"; s.onload = () => ok(true); s.onerror = () => { qrJs = null; s.remove(); ok(false); }; document.head.append(s); }));
+const UPI = [["PhonePe", "phonepe", "com.phonepe.app"], ["Google Pay", "tez", "com.google.android.apps.nbu.paisa.user"], ["Paytm", "paytmmp", "net.one97.paytm"], ["BHIM", "bhim", "in.org.npci.upiapp"]];
 async function upiPay(o) {
   // Phones often drop this page while the UPI app is open; what is needed to come back to it stays on the phone.
   o = { at: Date.now(), ...o, sent: false }; waiting(o);
   const url = `upi://pay?pa=${encodeURIComponent(o.upi.id).replace("%40", "@")}&pn=${encodeURIComponent(o.upi.name)}&am=${o.amount}.00&cu=INR&tn=${encodeURIComponent(o.title.replace(/[^\w ]/g, "").trim().slice(0, 40) || "Season")}`;
   // No upi:// button here: UPI apps decline links from web pages to a personal UPI ID. Copying the ID or scanning works.
   // The QR carries the amount, a copied UPI ID cannot; saved as a photo it also works for someone with only this phone.
-  await Promise.all([loadQr(), document.fonts?.load("800 60px Anek", "₹49 A").catch(() => {})]); let qr = "", pic = null;
+  await Promise.all([loadQr(), document.fonts?.load("800 60px Anek", "₹49 A").catch(() => {})]); let qr = ""; const phone = /Android|iPhone|iPad/i.test(navigator.userAgent);
   try {
     const q = window.qrcode(0, "M"); q.addData(url); q.make();
     const n = q.getModuleCount(), k = Math.floor(600 / n), w = n * k, c = document.createElement("canvas"), x = c.getContext("2d"), m = k * 4;
@@ -281,13 +282,17 @@ async function upiPay(o) {
     for (let i = 0; i < n; i++) for (let y = 0; y < n; y++) if (q.isDark(i, y)) x.fillRect(m + y * k, 130 + m + i * k, k, k);
     x.textAlign = "center"; x.font = "800 64px Anek, sans-serif"; x.fillText(rs(o.amount), c.width / 2, 88); x.font = "700 32px Anek, sans-serif"; x.fillText(o.upi.name, c.width / 2, 138, c.width - 40);
     qr = c.toDataURL("image/png");
-    const f = new File([await new Promise((ok) => c.toBlob(ok, "image/png"))], `LOKI-EXPLAINS-${o.amount}.png`, { type: "image/png" });
-    if (navigator.canShare?.({ files: [f] })) pic = f;   // the phone can hand the photo straight to a UPI app
   } catch {}
-  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${qr ? `<p class="pre">${esc((pic ? T.uStepsA : T.uSteps)(rs(o.amount)))}</p>${pic ? `<button class="qb" id="qp" type="button" aria-label="${T.uApps}"><img class="qr" id="qr" src="${qr}" alt=""></button><button class="go" id="qa" type="button">${T.uApps}</button>` : `<img class="qr" id="qr" src="${qr}" alt="UPI QR ${rs(o.amount)}">`}<a class="${pic ? "lnk" : "go"}" id="qs" href="${qr}" download="LOKI-EXPLAINS-${o.amount}.png">${T.uSave}</a><p class="hint">${T.uQr}</p>` : ""}
+  show(`<h2 id="sheetT">${esc(T.uH(rs(o.amount)))}</h2>${qr ? `<p class="pre">${esc((phone ? T.uStepsA : T.uSteps)(rs(o.amount)))}</p>${phone ? `<b>${T.uApps}</b><div class="apps">${UPI.map((x, n) => `<button class="go" type="button" data-app="${n}">${x[0]}</button>`).join("")}</div><p class="good" id="ug" role="status" hidden></p>` : ""}<img class="qr" id="qr" src="${qr}" alt="UPI QR ${rs(o.amount)}"><a class="${phone ? "lnk" : "go"}" id="qs" href="${qr}" download="LOKI-EXPLAINS-${o.amount}.png">${T.uSave}</a><p class="hint">${T.uQr}</p>` : ""}
     <div class="cf"><p><b>${T.uAlt}</b></p><p>${esc(T.uAltP(rs(o.amount)))}</p><b id="ui" style="user-select:all">${esc(o.upi.id)}</b><small>${esc(o.upi.name)}</small><button class="lnk" id="uc" type="button">${T.uCopy}</button></div>
     <form><h3>${T.uDone}</h3><label>${T.uUtr}<small>${T.uUtrP}</small><input name="utr" inputmode="numeric" autocomplete="off" maxlength="16" required value="${esc(o.typed)}"></label><p class="hint">${esc(T.uTo(o.email))}</p>${ERR}<button class="go">${T.uSend}</button></form>`);
-  if (pic) $("#qp").onclick = $("#qa").onclick = () => navigator.share({ files: [pic] }).catch((e) => { if (e.name !== "AbortError") $("#qs").click(); });
+  $$("[data-app]", sheet).forEach((b) => (b.onclick = () => {
+    const [name, scheme, pack] = UPI[b.dataset.app], g = $("#ug"); $("#qs").click(); g.hidden = false; g.textContent = T.uGo(name);
+    const tap = (UPI.tap = {}); let left = false; document.addEventListener("visibilitychange", () => { left = true; }, { once: true });
+    // Opens the app itself with nothing to pay in the link: apps refuse a payment that a web page starts to a personal UPI ID.
+    setTimeout(() => { location.href = /Android/i.test(navigator.userAgent) ? `intent://open#Intent;scheme=${scheme};package=${pack};end` : `${scheme}://`; }, 900);
+    setTimeout(() => { if (!left && UPI.tap === tap && g.isConnected) g.textContent = T.uNoApp; }, 4500);
+  }));
   if ($("#qs")) $("#qs").addEventListener("click", (e) => { const l = e.currentTarget; setTimeout(() => (l.textContent = T.uSaved), 400); });
   $("#uc").onclick = async (e) => { const b = e.currentTarget; try { await navigator.clipboard.writeText(o.upi.id); b.textContent = T.uCopied; } catch { getSelection().selectAllChildren($("#ui")); } };
   $("[name=utr]", sheet).oninput = (e) => waiting({ ...o, typed: e.target.value });
