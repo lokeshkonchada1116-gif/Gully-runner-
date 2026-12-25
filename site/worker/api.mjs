@@ -193,6 +193,7 @@ async function grant(o, paymentId) {
   const old = await get(key);
   if (!old || (old.test && !rec.test) || (old.order !== o.id && until(rec) > until(old))) await db().setJSON(key, rec);
   const { modified } = await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
+  if (modified && !o.manual && !o.test) await db().set(`seat/${o.season}/${o.id}`, "1");
   if (o.coupon) await db().set(`cuse/${o.coupon}/${o.id}`, "1");
   await db().delete(`pend/${eh(o.email)}/${o.id}`);
   return modified;   // true the first time this sale is written
@@ -234,7 +235,11 @@ const HEXC = /^#[0-9a-f]{6}$/;
 const PARTS = ["examples", "seasons", "how", "faq"];   // built-in sections of the home page
 // After the offer's last day (Indian time) the season goes back to its original price by itself.
 const offerOn = (v) => !v.ends || Date.now() <= Date.parse(v.ends + "T23:59:59+05:30");
-const priceOf = (v) => (offerOn(v) ? v.price : v.mrp);
+// Seats: a real limit the owner sets. Each sale takes one; at zero the offer ends, or sales stop.
+const seatsLeft = async (v) => (v.seats ? Math.max(0, v.seats - (await db().list({ prefix: `seat/${v.id}/` })).blobs.length) : null);
+const withLeft = async (v) => ({ ...v, left: await seatsLeft(v) });
+const full = (v) => v.left === 0 && v.seatStop;
+const priceOf = (v) => (offerOn(v) && !(v.left === 0 && !v.seatStop) ? v.price : v.mrp);
 async function coupon(code, season) {
   const c = await get("coupon/" + String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20));
   if (!c || !c.on || (c.season && c.season !== season.id) || (c.ends && !offerOn(c)) || (c.max && (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length >= c.max)) throw new Fail(404, "coupon", "ఈ coupon పనిచేయదు.");
@@ -249,7 +254,7 @@ async function seed() {
   await db().setJSON("season/" + season, { id: season, title: "Season 1", price: 299, mrp: 999, desc: "", ends: "", cover: "", live: false, pos: 0 });
   for (const [i, [title, desc, free]] of PLAN.entries()) { const id = rid(); await db().setJSON("video/" + id, { id, season, title, desc, live: true, free, file: null, yt: "", ig: "", duration: 0, thumb: "", pos: i }); }
 }
-const seasons = () => list("season/"), videos = () => list("video/");
+const seasons = async () => Promise.all((await list("season/")).map(withLeft)), videos = () => list("video/");
 const ready = (v) => v.live && !!(v.file || v.yt || v.ig);
 const look = (s) => ({ name: s.name || "LOKI EXPLAINS", logo: s.logo ? `/api/thumb/${s.logo}` : "logo.jpg", links: s.links || [{ label: "YouTube", url: "https://www.youtube.com/@lokiexplains03" }, { label: "Instagram", url: "https://www.instagram.com/loki_explains03" }],
   colors: !s.colors || (s.colors.main === "#1a41dc" && s.colors.btn === "#ffc21a" && s.colors.bg === "#eef2ff") ? { main: "#00664f", btn: "#ff7a45", bg: "#e6f4ec" } : s.colors, banner: { on: false, te: "", en: "", url: "", ...s.banner, img: s.banner?.photo ? `/api/thumb/${s.banner.photo}` : "" }, wa: s.wa || "",
@@ -346,13 +351,14 @@ async function publicPost(path, req, ip) {
   switch (path) {
     case "order": {
       const s = await settings(), m = await me(req), email = m ? m.email : goodEmail(b.email);
-      const v = HEX.test(b.season) && (await get("season/" + b.season));
+      const v0 = HEX.test(b.season) && (await get("season/" + b.season)), v = v0 && (await withLeft(v0));
       if (!v || !v.live || !(await videos()).some((x) => x.season === v.id && ready(x))) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
       const by = payBy(s);
       if (!by) throw new Fail(503, "soon", "కొనుగోలు త్వరలో మొదలవుతుంది.");
       await limit("order", ip, 40, 3600e3);
       if (by === "rzp") await recover(email, s);
       if ((await owned(email, s)).includes(v.id)) throw new Fail(409, "owned", "ఈ email తో ఈ season ఇప్పటికే కొన్నారు. Login అయి చూడండి.");
+      if (full(v)) throw new Fail(409, "full", "Seats అయిపోయాయి.");
       const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
       if (by === "upi") {
         if ((await claims(email)).some((c) => c.season === v.id)) throw new Fail(409, "upiwait", WAIT);
@@ -368,7 +374,7 @@ async function publicPost(path, req, ip) {
     }
     case "coupon": {
       await limit("coupon", ip, 30, 3600e3);
-      const v = HEX.test(b.season) && (await get("season/" + b.season));
+      const v0 = HEX.test(b.season) && (await get("season/" + b.season)), v = v0 && (await withLeft(v0));
       if (!v || !v.live) throw new Fail(404, "gone", "ఈ season ఇప్పుడు అమ్మకంలో లేదు.");
       return json(await coupon(b.code, v));
     }
@@ -634,7 +640,11 @@ async function adminPost(path, req, url) {
     if (b.cover && !HEX.test(b.cover)) throw new Fail(400, "bad", "Photo sarigga ledu.");
     const months = b.months === undefined ? old?.months || 0 : Number(b.months || 0);
     if (!Number.isInteger(months) || months < 0 || months > 60) throw new Fail(400, "bad", "Validity 0 nunchi 60 nelalu varaku undali.");
-    const v = { months, id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    // Seats are counted from the moment a new number is saved; saving other things leaves the count alone.
+    const keep = b.seats === undefined || (old?.seats && b.seats === b.seatsWas), seats = keep ? old?.seats || 0 : Number(b.seats || 0);
+    if (!Number.isInteger(seats) || seats < 0 || seats > 100000) throw new Fail(400, "bad", "Seats 1 nunchi undali. Limit vaddante khaaliga vadileyandi.");
+    const v = { seats, seatStop: b.seatStop === undefined ? !!old?.seatStop : !!b.seatStop, months, id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3000), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    if (!keep) for (const x of (await db().list({ prefix: `seat/${v.id}/` })).blobs) await db().delete(x.key);
     await db().setJSON("season/" + v.id, v);
     return json({ id: v.id });
   }
@@ -892,7 +902,7 @@ export default async (req, context) => {
         return json({
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
-          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
+          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && priceOf(g) < g.mrp ? g.ends : "", left: g.left === null || (!g.seatStop && priceOf(g) >= g.mrp) ? null : g.left, stop: !!g.seatStop, full: !!full(g), cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
           coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), qa: asks.filter((o) => o.pub).sort((x, y) => y.last - x.last).slice(0, 60).map(askPub), answers: who ? asks.filter((o) => o.email === who.email && o.unread).length : 0,
           reviews: revs.filter((r) => r.ok).sort((x, y) => y.at - x.at).slice(0, 30).map(({ season, stars, text, name }) => ({ season, stars, text, name })),
           mine: who ? Object.fromEntries(revs.filter((r) => r.email === who.email).map(({ season, stars, text, name }) => [season, { stars, text, name }])) : {}, me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",

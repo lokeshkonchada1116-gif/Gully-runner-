@@ -443,6 +443,7 @@ async function grant(o, paymentId) {
   const old = await get(key);
   if (!old || old.test && !rec.test || old.order !== o.id && until(rec) > until(old)) await db().setJSON(key, rec);
   const { modified } = await db().setJSON("sale/" + o.id, { ...rec, email: o.email, title: o.title, amount: o.amount, coupon: o.coupon || "", manual: !!o.manual }, { onlyIfNew: true });
+  if (modified && !o.manual && !o.test) await db().set(`seat/${o.season}/${o.id}`, "1");
   if (o.coupon) await db().set(`cuse/${o.coupon}/${o.id}`, "1");
   await db().delete(`pend/${eh(o.email)}/${o.id}`);
   return modified;
@@ -488,7 +489,10 @@ var list = /* @__PURE__ */ __name(async (prefix) => {
 var HEXC = /^#[0-9a-f]{6}$/;
 var PARTS = ["examples", "seasons", "how", "faq"];
 var offerOn = /* @__PURE__ */ __name((v) => !v.ends || Date.now() <= Date.parse(v.ends + "T23:59:59+05:30"), "offerOn");
-var priceOf = /* @__PURE__ */ __name((v) => offerOn(v) ? v.price : v.mrp, "priceOf");
+var seatsLeft = /* @__PURE__ */ __name(async (v) => v.seats ? Math.max(0, v.seats - (await db().list({ prefix: `seat/${v.id}/` })).blobs.length) : null, "seatsLeft");
+var withLeft = /* @__PURE__ */ __name(async (v) => ({ ...v, left: await seatsLeft(v) }), "withLeft");
+var full = /* @__PURE__ */ __name((v) => v.left === 0 && v.seatStop, "full");
+var priceOf = /* @__PURE__ */ __name((v) => offerOn(v) && !(v.left === 0 && !v.seatStop) ? v.price : v.mrp, "priceOf");
 async function coupon(code, season) {
   const c = await get("coupon/" + String(code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20));
   if (!c || !c.on || c.season && c.season !== season.id || c.ends && !offerOn(c) || c.max && (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length >= c.max) throw new Fail(404, "coupon", "\u0C08 coupon \u0C2A\u0C28\u0C3F\u0C1A\u0C47\u0C2F\u0C26\u0C41.");
@@ -507,7 +511,7 @@ async function seed() {
   }
 }
 __name(seed, "seed");
-var seasons = /* @__PURE__ */ __name(() => list("season/"), "seasons");
+var seasons = /* @__PURE__ */ __name(async () => Promise.all((await list("season/")).map(withLeft)), "seasons");
 var videos = /* @__PURE__ */ __name(() => list("video/"), "videos");
 var ready = /* @__PURE__ */ __name((v) => v.live && !!(v.file || v.yt || v.ig), "ready");
 var look = /* @__PURE__ */ __name((s) => ({
@@ -622,13 +626,14 @@ async function publicPost(path, req, ip) {
   switch (path) {
     case "order": {
       const s = await settings(), m = await me(req), email = m ? m.email : goodEmail(b.email);
-      const v = HEX.test(b.season) && await get("season/" + b.season);
+      const v0 = HEX.test(b.season) && await get("season/" + b.season), v = v0 && await withLeft(v0);
       if (!v || !v.live || !(await videos()).some((x) => x.season === v.id && ready(x))) throw new Fail(404, "gone", "\u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C05\u0C2E\u0C4D\u0C2E\u0C15\u0C02\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41.");
       const by = payBy(s);
       if (!by) throw new Fail(503, "soon", "\u0C15\u0C4A\u0C28\u0C41\u0C17\u0C4B\u0C32\u0C41 \u0C24\u0C4D\u0C35\u0C30\u0C32\u0C4B \u0C2E\u0C4A\u0C26\u0C32\u0C35\u0C41\u0C24\u0C41\u0C02\u0C26\u0C3F.");
       await limit("order", ip, 40, 36e5);
       if (by === "rzp") await recover(email, s);
       if ((await owned(email, s)).includes(v.id)) throw new Fail(409, "owned", "\u0C08 email \u0C24\u0C4B \u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C1F\u0C3F\u0C15\u0C47 \u0C15\u0C4A\u0C28\u0C4D\u0C28\u0C3E\u0C30\u0C41. Login \u0C05\u0C2F\u0C3F \u0C1A\u0C42\u0C21\u0C02\u0C21\u0C3F.");
+      if (full(v)) throw new Fail(409, "full", "Seats \u0C05\u0C2F\u0C3F\u0C2A\u0C4B\u0C2F\u0C3E\u0C2F\u0C3F.");
       const cp = b.coupon ? await coupon(b.coupon, v) : null, due = cp ? cp.price : priceOf(v);
       if (by === "upi") {
         if ((await claims(email)).some((c) => c.season === v.id)) throw new Fail(409, "upiwait", WAIT);
@@ -644,7 +649,7 @@ async function publicPost(path, req, ip) {
     }
     case "coupon": {
       await limit("coupon", ip, 30, 36e5);
-      const v = HEX.test(b.season) && await get("season/" + b.season);
+      const v0 = HEX.test(b.season) && await get("season/" + b.season), v = v0 && await withLeft(v0);
       if (!v || !v.live) throw new Fail(404, "gone", "\u0C08 season \u0C07\u0C2A\u0C4D\u0C2A\u0C41\u0C21\u0C41 \u0C05\u0C2E\u0C4D\u0C2E\u0C15\u0C02\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41.");
       return json(await coupon(b.code, v));
     }
@@ -945,7 +950,10 @@ async function adminPost(path, req, url) {
     if (b.cover && !HEX.test(b.cover)) throw new Fail(400, "bad", "Photo sarigga ledu.");
     const months = b.months === void 0 ? old?.months || 0 : Number(b.months || 0);
     if (!Number.isInteger(months) || months < 0 || months > 60) throw new Fail(400, "bad", "Validity 0 nunchi 60 nelalu varaku undali.");
-    const v = { months, id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3e3), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    const keep = b.seats === void 0 || old?.seats && b.seats === b.seatsWas, seats = keep ? old?.seats || 0 : Number(b.seats || 0);
+    if (!Number.isInteger(seats) || seats < 0 || seats > 1e5) throw new Fail(400, "bad", "Seats 1 nunchi undali. Limit vaddante khaaliga vadileyandi.");
+    const v = { seats, seatStop: b.seatStop === void 0 ? !!old?.seatStop : !!b.seatStop, months, id: old?.id || rid(), ends: b.ends || "", cover: b.cover === "" ? "" : b.cover || old?.cover || "", title, price, mrp, desc: String(b.desc || "").trim().slice(0, 3e3), live: !!b.live, hidden: !b.live, pos: old ? old.pos : nextPos(await seasons()) };
+    if (!keep) for (const x of (await db().list({ prefix: `seat/${v.id}/` })).blobs) await db().delete(x.key);
     await db().setJSON("season/" + v.id, v);
     return json({ id: v.id });
   }
@@ -1278,7 +1286,7 @@ var api_default = /* @__PURE__ */ __name(async (req, context) => {
         return json({
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
-          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && g.price < g.mrp ? g.ends : "", cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
+          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && priceOf(g) < g.mrp ? g.ends : "", left: g.left === null || !g.seatStop && priceOf(g) >= g.mrp ? null : g.left, stop: !!g.seatStop, full: !!full(g), cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
           coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))),
           qa: asks.filter((o) => o.pub).sort((x, y) => y.last - x.last).slice(0, 60).map(askPub),
           answers: who ? asks.filter((o) => o.email === who.email && o.unread).length : 0,

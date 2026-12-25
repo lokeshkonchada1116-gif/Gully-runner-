@@ -56,12 +56,13 @@ async function load() {
 addEventListener("online", () => { net(false); misses = 0; if (!fresh || again) load(); });
 addEventListener("offline", () => net(true));
 const off = (v) => Math.floor((1 - v.price / v.mrp) * 100) || 1;
-const till = (v) => (v.ends ? `<p class="till">${esc(T.ends(new Date(v.ends + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })))}</p>` : "");
+const seats = (v) => (v.left === null || v.left === undefined || v.full ? "" : `<p class="seats">${esc((v.stop ? T.seatN : T.seatP)(v.left).replace(/\b1 seats/, "1 seat"))}</p>`);
+const till = (v) => (v.ends && !v.full ? `<p class="till">${esc(T.ends(new Date(v.ends + "T12:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })))}</p>` : "");
 const dayOf = (t) => new Date(t).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 // Before buying, the length is stated once, in the payment sheet; afterwards the end date shows everywhere.
 const valid = (s, paying) => (s.owned ? (s.until ? `<p>${esc(T.until(dayOf(s.until)))}</p>` : "") : `${s.until ? `<p class="err">${esc(T.ran(dayOf(s.until)))}</p>` : ""}${paying && s.months ? `<p>${esc(T.valid(s.months))}</p>` : ""}`);
 const price = (v) => `<div class="price"><span class="now">${rs(v.price)}</span>${v.mrp > v.price ? `<s class="was" aria-label="${T.was(rs(v.mrp))}">${rs(v.mrp)}</s><span class="off">${T.off(off(v))}</span>` : ""}</div>`;
-const buyBtn = (s) => `<button class="go" data-buy="${s.id}" ${s.owned || C.ready ? "" : "disabled"}>${s.owned ? T.see : C.ready ? T.buy(rs(s.price)) : T.soon}</button>`;
+const buyBtn = (s) => `<button class="go" data-buy="${s.id}" ${s.owned || (C.ready && !s.full) ? "" : "disabled"}>${s.owned ? T.see : s.full ? T.seatNo : C.ready ? T.buy(rs(s.price)) : T.soon}</button>`;
 const cover = (v) => (v.yt && !v.thumb ? `<img src="https://i.ytimg.com/vi/${esc(v.yt)}/oardefault.jpg" data-alt="https://i.ytimg.com/vi/${esc(v.yt)}/hqdefault.jpg" alt="" loading="lazy">` : v.thumb ? `<img src="${esc(v.thumb)}" alt="" loading="lazy">` : "");
 // Tall thumbnails stand whole in a wide frame, over a blurred copy of themselves.
 const art = (v) => (v.thumb && !v.yt ? `<img class="bk" src="${esc(v.thumb)}" alt="" loading="lazy">` : "") + cover(v);
@@ -108,14 +109,14 @@ function draw() {
   const first = C.seasons.find((s) => !s.owned) || C.seasons[0];
   // Offer photo: opens its link, or the season on sale when it has none.
   if ($("#offimg")) $("#offimg").innerHTML = b.on && b.img ? ((i) => b.url && !own ? `<a class="offimg" href="${esc(b.url)}"${b.url[0] === "#" ? "" : ' target="_blank" rel="noopener"'}>${i}</a>` : first ? `<button class="offimg" data-buy="${first.id}">${i}</button>` : `<div class="offimg">${i}</div>`)(`<img src="${esc(b.img)}" alt="${esc(bt || first?.title || w.name)}">`) : "";
-  $("#deal").innerHTML = first ? `${first.owned ? mine(first) : `<p class="for">${esc(first.title)}</p>${price(first)}${buyBtn(first)}<p>${T.once}</p>${valid(first)}${till(first)}`}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
-  $("#dock").innerHTML = first && !first.owned ? `<b>${esc(first.title)}</b>${buyBtn(first).replace(/>[^<]*</, `>${C.ready ? T.pay(rs(first.price)) : T.soon}<`)}` : ""; $("#dock").hidden = !first || first.owned;
+  $("#deal").innerHTML = first ? `${first.owned ? mine(first) : `<p class="for">${esc(first.title)}</p>${price(first)}${seats(first)}${buyBtn(first)}<p>${T.once}</p>${valid(first)}${till(first)}`}${C.seasons.length > 1 ? `<a class="lnk" href="#seasons">${T.all}</a>` : ""}` : `<p class="for">${T.none}</p><p>${T.noneP}</p><a class="go" href="#examples">${T.exBtn}</a>`;
+  $("#dock").innerHTML = first && !first.owned ? `<b>${esc(first.title)}</b>${buyBtn(first).replace(/>[^<]*</, `>${first.full ? T.seatNo : C.ready ? T.pay(rs(first.price)) : T.soon}<`)}` : ""; $("#dock").hidden = !first || first.owned;
   $("#nav").hidden = C.examples.length < 3;
   $("#ex").innerHTML = C.examples.length ? `<div class="reel">${C.examples.map((v) => `<button data-v="${v.id}">${cover(v)}<span>${esc(v.title)}</span></button>`).join("")}</div>` : `<button class="pic" id="ytb"><span>${T.exBtn}</span></button>`;
   if ($("#ytb")) $("#ytb").onclick = (e) => { const f = document.createElement("iframe"); f.className = "ytf"; f.src = "https://www.youtube-nocookie.com/embed/videoseries?list=UUEnB8L003Sic4BbcTqh4IbA&playsinline=1"; f.title = "YouTube"; f.allow = "encrypted-media; picture-in-picture"; f.allowFullscreen = true; e.currentTarget.replaceWith(f); };
   $("#sep").hidden = !C.seasons.length;
   if (first && !shown.size) shown.add(first.id);
-  $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + till(s)}${valid(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? `<button class="lnk" data-rv="${s.id}">${C.mine?.[s.id] ? T.rvEdit : T.rvAdd}</button>` : buyBtn(s)}</div>
+  $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + seats(s) + till(s)}${valid(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? `<button class="lnk" data-rv="${s.id}">${C.mine?.[s.id] ? T.rvEdit : T.rvAdd}</button>` : buyBtn(s)}</div>
     <details ${s.owned || shown.has(s.id) ? "open" : ""} data-id="${s.id}"><summary><span>${T.count(s.lessons.length)}, ${esc(T.totalT(mins(s)))}</span>${((n) => (n ? `<span class="ok"> ${esc(T.seenN(n))}</span>` : ""))(s.lessons.filter((v) => (s.owned || v.free) && doneV(v)).length)}</summary><ol class="less">${s.lessons.map((v, i) => {
       const can = s.owned || v.free, at = can ? seenTo(v) : 0;
       const t = `<span class="tn">${art(v) || i + 1}${at ? `<u style="--at:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<span class="mt"><em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em>${v.duration ? `<span>${time(v.duration)}</span>` : ""}${can && !at && doneV(v) ? `<span class="ok">✓ ${T.seen}</span>` : ""}</span></span>`;
@@ -178,9 +179,9 @@ const mailBox = (v = "") => `<label>${T.email}<small>${T.emailHint}</small><inpu
 function offer(id) {
   const w = waiting(); if (w?.season === id && w.sent && C.upi) return upiWait(w);
   const s = season(id); let code = "";
-  show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${till(s)}</div><p>${T.once}</p>${valid(s, true)}${C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
+  show(`<h2 id="sheetT">${esc(s.title)}</h2><div id="ofp">${price(s)}${seats(s)}${till(s)}</div><p>${T.once}</p>${valid(s, true)}${s.full ? `<p><b>${T.seatNo}</b></p>` : C.ready ? `<form>${C.me ? `<p class="hint">${esc(T.to(C.me.email))}</p>` : mailBox()}${C.coupons ? `<button class="lnk" type="button" id="cp">${T.cpHave}</button>` : ""}${ERR}<button class="go" id="pay">${T.pay(rs(s.price))}</button></form>${C.me ? "" : `<button class="lnk" id="had">${T.had}</button>`}` : `<p><b>${T.soon}</b></p>`}`);
   if ($("#had")) $("#had").onclick = () => login();
-  if (!C.ready) return;
+  if (!C.ready || s.full) return;
   // A wrong address gets neither the link nor the OTP, so it is read back once before paying.
   let sure = null; const em = $("[name=email]", sheet), go = $("#pay");
   if (em) em.oninput = () => { sure = null; $("#cf")?.remove(); if (go.dataset.t) { delete go.dataset.t; go.textContent = go.dataset.p; } };
@@ -199,7 +200,7 @@ function offer(id) {
     const run = async () => {
       const m = $("#cpm"), g = $("#cpg"); if (!$("#cpi").value.trim()) return; g.disabled = true; m.textContent = "";
       try { const r = await api("coupon", { season: id, code: $("#cpi").value }); code = r.code; m.className = "good"; m.textContent = T.cpOk(rs(s.price - r.price)); $("#ofp").innerHTML = price({ mrp: s.mrp, price: r.price }); $("#pay").textContent = T.pay(rs(r.price)); }
-      catch (e) { code = ""; m.className = "err"; m.textContent = e.message; $("#ofp").innerHTML = price(s) + till(s); $("#pay").textContent = T.pay(rs(s.price)); }
+      catch (e) { code = ""; m.className = "err"; m.textContent = e.message; $("#ofp").innerHTML = price(s) + seats(s) + till(s); $("#pay").textContent = T.pay(rs(s.price)); }
       g.disabled = false;
     };
     $("#cpg").onclick = run; $("#cpi").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } }; $("#cpi").focus();
@@ -456,7 +457,7 @@ function watch(v) {
     try { localStorage["done-" + v.id] = "1"; } catch {}
     if (!nx || $(".nx", play)) return;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    box.insertAdjacentHTML("beforeend", `<div class="nx"><p>${T.nextV}</p><b>${esc(nx.title)}</b><button class="go">${list.owned || nx.free ? T.watch : T.buy(rs(list.price))}</button></div>`);
+    box.insertAdjacentHTML("beforeend", `<div class="nx"><p>${T.nextV}</p><b>${esc(nx.title)}</b><button class="go">${list.owned || nx.free ? T.watch : list.full ? T.seatNo : T.buy(rs(list.price))}</button></div>`);
     $(".nx button", play).onclick = () => { if (list.owned || nx.free) return watch(nx); play.close(); offer(list.id); };
   });
   el.addEventListener("play", () => $(".nx", play)?.remove());
