@@ -214,3 +214,4 @@ summary::-webkit-details-marker{display:none}
 .dot{font-style:normal;background:var(--gold);color:var(--on);border-radius:12px;padding:5px 10px 2px;margin-left:8px;font-size:15px;display:inline-block;line-height:1.2}
 label textarea{font-weight:400}.deal .lnk{justify-self:center}
 .apps{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 12px}.apps .go{margin:0;width:100%}
+.files{display:grid;gap:8px;margin-top:10px;outline:0}.files h4{margin:0;font-size:20px}.files a{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:60px;padding:12px 16px;border-radius:12px;background:color-mix(in srgb,#fff 9%,var(--ink));color:#fff;text-decoration:none;overflow-wrap:anywhere}.files b,.files small{display:block}.files small{opacity:.85}.files em{font-style:normal;font-weight:700;flex:none;text-decoration:underline;text-underline-offset:4px}

@@ -78,9 +78,13 @@ function nextUp(s) {
   let l; try { l = localStorage.lastv; } catch {}
   return s.lessons.find((v) => v.id === l && !doneV(v)) || s.lessons.find((v) => !doneV(v));
 }
+const mb = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : n < 1e9 ? (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB" : (n / 1e9).toFixed(2) + " GB");
+const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return ""; } };
+// The server sends these only to someone who has bought the season.
+const files = (s) => (s.owned && s.files?.length ? `<div class="files" id="f-${s.id}" tabindex="-1"><h4>${T.flH}</h4>${s.files.map((x) => `<a ${x.url ? `href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"` : `href="/api/file/${x.id}" download`}><span><b>${esc(x.title)}</b>${x.desc ? `<small>${esc(x.desc)}</small>` : ""}<small>${x.url ? esc(host(x.url)) : `${esc(x.type)}, ${mb(x.size)}`}</small></span><em>${x.url ? T.flOpen : T.flGet}</em></a>`).join("")}${s.files.some((x) => !x.url) && /Instagram|FBAN|FBAV/.test(navigator.userAgent) ? `<p>${T.flApp}</p>` : ""}</div>` : "");
 function mine(s) {
   const v = nextUp(s), n = s.lessons.filter(doneV).length;
-  return `<p class="for">${esc(s.title)}</p><div class="bar2" style="--at:${s.lessons.length ? (n / s.lessons.length) * 100 : 0}%"></div><p>${v ? esc(T.prog(`${n}/${s.lessons.length}`)) : T.allDone}</p>${v ? `<button class="upn" data-v="${v.id}"><span class="tn">${art(v)}</span><span><small>${T.contH}</small><b>${esc(v.title)}</b></span></button>` : buyBtn(s)}${valid(s)}<button class="lnk" data-db="mine">${T.dbMine}${C.answers ? `<em class="dot">${esc(T.dbNew(C.answers))}</em>` : ""}</button>`;
+  return `<p class="for">${esc(s.title)}</p><div class="bar2" style="--at:${s.lessons.length ? (n / s.lessons.length) * 100 : 0}%"></div><p>${v ? esc(T.prog(`${n}/${s.lessons.length}`)) : T.allDone}</p>${v ? `<button class="upn" data-v="${v.id}"><span class="tn">${art(v)}</span><span><small>${T.contH}</small><b>${esc(v.title)}</b></span></button>` : buyBtn(s)}${valid(s)}${s.files?.length ? `<button class="lnk" data-fl="${s.id}">${esc(T.flH)} (${s.files.length})</button>` : ""}<button class="lnk" data-db="mine">${T.dbMine}${C.answers ? `<em class="dot">${esc(T.dbNew(C.answers))}</em>` : ""}</button>`;
 }
 function draw() {
   $("#acct").textContent = C.me ? T.account : T.login;
@@ -116,7 +120,7 @@ function draw() {
   if ($("#ytb")) $("#ytb").onclick = (e) => { const f = document.createElement("iframe"); f.className = "ytf"; f.src = "https://www.youtube-nocookie.com/embed/videoseries?list=UUEnB8L003Sic4BbcTqh4IbA&playsinline=1"; f.title = "YouTube"; f.allow = "encrypted-media; picture-in-picture"; f.allowFullscreen = true; e.currentTarget.replaceWith(f); };
   $("#sep").hidden = !C.seasons.length;
   if (first && !shown.size) shown.add(first.id);
-  $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + seats(s) + till(s)}${valid(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? `<button class="lnk" data-rv="${s.id}">${C.mine?.[s.id] ? T.rvEdit : T.rvAdd}</button>` : buyBtn(s)}</div>
+  $("#se").innerHTML = C.seasons.map((s) => `<article class="season" id="s-${s.id}"><div class="side">${s.cover ? `<img class="cover" src="${esc(s.cover)}" alt="" loading="lazy">` : ""}<h3>${esc(s.title)}</h3>${s.owned ? `<p class="have">${T.have}</p>` : price(s) + seats(s) + till(s)}${valid(s)}${s.desc ? `<p class="pre">${esc(s.desc)}</p>` : ""}${s.owned ? `<button class="lnk" data-rv="${s.id}">${C.mine?.[s.id] ? T.rvEdit : T.rvAdd}</button>` : buyBtn(s)}${files(s)}</div>
     <details ${s.owned || shown.has(s.id) ? "open" : ""} data-id="${s.id}"><summary><span>${T.count(s.lessons.length)}, ${esc(T.totalT(mins(s)))}</span>${((n) => (n ? `<span class="ok"> ${esc(T.seenN(n))}</span>` : ""))(s.lessons.filter((v) => (s.owned || v.free) && doneV(v)).length)}</summary><ol class="less">${s.lessons.map((v, i) => {
       const can = s.owned || v.free, at = can ? seenTo(v) : 0;
       const t = `<span class="tn">${art(v) || i + 1}${at ? `<u style="--at:${Math.round(at * 100)}%"></u>` : ""}</span><span class="tx"><b>${i + 1}. ${esc(v.title)}</b>${v.desc ? `<small>${esc(v.desc)}</small>` : ""}<span class="mt"><em class="${can ? "play" : ""}">${at ? T.cont : s.owned ? T.watch : v.free ? T.free : T.locked}</em>${v.duration ? `<span>${time(v.duration)}</span>` : ""}${can && !at && doneV(v) ? `<span class="ok">✓ ${T.seen}</span>` : ""}</span></span>`;
@@ -140,6 +144,7 @@ document.addEventListener("click", (e) => {
   const v = e.target.closest("[data-v]"), b = e.target.closest("[data-buy]"), s = e.target.closest("[data-s]"), d = e.target.closest("[data-dir]");
   if (v) watch([...C.examples, ...C.seasons.flatMap((x) => x.lessons)].find((x) => x.id === v.dataset.v));
   if (b) season(b.dataset.buy).owned ? goTo(b.dataset.buy) : offer(b.dataset.buy);
+  const fl = e.target.closest("[data-fl]"); if (fl) { const x = $("#f-" + fl.dataset.fl); x.scrollIntoView({ block: "center" }); x.focus({ preventScroll: true }); }
   const db = e.target.closest("[data-db]"); if (db) db.dataset.db === "all" ? allDoubts() : db.dataset.db === "new" ? askNew(C.seasons.find((x) => x.owned)) : doubts();
   const rv = e.target.closest("[data-rv]"); if (rv) review(rv.dataset.rv);
   if (s) { tour = 9; stage(+s.dataset.s); }

@@ -23,7 +23,7 @@ async function start() {
   const code = (/^#setup=([\w-]+)$/.exec(location.hash) || [])[1];
   try { D = await api("admin/data"); } catch (e) { $("#app").innerHTML = `<p class="err">${esc(e.message)}</p>`; return; }
   $("#out").hidden = !D.admin;
-  if (D.admin) return where === "asks" ? asks() : where && D.seasons.concat({ id: "examples" }).some((s) => s.id === where) ? group(where) : home();
+  if (D.admin) return where === "asks" ? asks() : resSeason() ? resources(resSeason()) : where && D.seasons.concat({ id: "examples" }).some((s) => s.id === where) ? group(where) : home();
   const first = D.setup;
   $("#app").innerHTML = `<div class="box"><h2>${first ? "Admin password pettandi" : "Admin login"}</h2>${first && !code ? `<p>Chat lo vachina setup link open cheyandi.</p>` : `<form><label>Password${first ? "<small>Kaneesam 8 aksharalu. Evariki cheppakandi.</small>" : ""}<input type="password" name="password" minlength="8" required autocomplete="${first ? "new" : "current"}-password"></label>${MSG}<button class="go">${first ? "Password save cheyandi" : "Login"}</button></form>${first ? "" : `<button class="lnk" id="fp">Password marchipoyara?</button>`}`}</div>`;
   if ($("#fp")) $("#fp").onclick = forgot;
@@ -44,7 +44,8 @@ const pct = (v) => Math.floor((1 - v.price / v.mrp) * 100) || 1;
 const tag = (v) => `<span class="now">${rs(v.price)}</span>${v.mrp > v.price ? `<s class="was">${rs(v.mrp)}</s><span class="off">${pct(v)}% off</span>` : ""}`;
 const act = (q, fn) => document.querySelectorAll(q).forEach((b) => (b.onclick = async () => { const m = $("#lm"); try { await fn(b); } catch (e) { m.className = "msg err"; m.textContent = e.message; m.scrollIntoView({ block: "center" }); } }));
 const swap = (a, i) => { const ids = a.map((v) => v.id); [ids[i - 1], ids[i]] = [ids[i], ids[i - 1]]; return ids; };
-function open(id) { where = id; id === "asks" ? asks() : id ? group(id) : home(); scrollTo(0, 0); }
+const resSeason = () => where?.startsWith("r:") && D.seasons.find((s) => s.id === where.slice(2));
+function open(id) { where = id; id === "asks" ? asks() : resSeason() ? resources(resSeason()) : id ? group(id) : home(); scrollTo(0, 0); }
 
 function home() {
   where = null;
@@ -62,7 +63,7 @@ function home() {
   ${D.reviews.length ? `<details id="rv" class="box" ${D.reviews.some((r) => !r.ok) ? "open" : ""}><summary>Customer reviews (${D.reviews.filter((r) => !r.ok).length} kothavi)</summary><p>Konnavalle rayagalaru. Meeru "Chupinchandi" nokkaka website lo kanipistundi.</p>${D.reviews.map((r) => `<div class="card"><b>${"★".repeat(r.stars)}${"☆".repeat(5 - r.stars)} ${esc(r.name)}</b><p style="white-space:pre-line;overflow-wrap:anywhere">${esc(r.text)}<br><small>${esc(r.email)}, ${r.ok ? "website lo undi" : "inka kanipinchatledu"}</small></p><div class="acts"><button class="lnk" data-rk="${r.id}">${r.ok ? "Daacheyandi" : "Chupinchandi"}</button><button class="lnk del" data-rx="${r.id}">Delete</button></div></div>`).join("")}<p class="msg" id="rm" role="status"></p></details>` : ""}
   <div class="box"><h2>Example videos</h2><p>Website paina free ga kanipistayi.</p><button class="card" data-go="examples"><b>${inGroup("examples").length} videos</b><em>Open</em></button></div>
   <div class="box"><h2>Seasons</h2><p>Prathi season ki oka dhara. Kattina vallaki aa season lo anni videos open avutayi.</p>
-  ${D.seasons.map((x, i) => `<div class="card"><button data-go="${x.id}"><b>${esc(x.title)}</b><span class="price">${tag(x)}</span>${x.ends ? `<small>${x.over ? "Offer ayipoyindi, ippudu " + rs(x.mrp) : "Offer " + esc(x.ends) + " varaku"}</small>` : ""}${x.seats ? `<small>Seats: ${x.seats} lo ${x.left} migilayi${x.left ? "" : x.seatStop ? ", ammakam aagindi" : ", ippudu dhara " + rs(x.mrp)}</small>` : ""}<small>Validity: ${x.months ? x.months + " nelalu" : "eppatiki"}</small><small>${inGroup(x.id).length} videos, <span class="st ${x.live ? "on" : "no"}">${!x.live ? "Daachi undi" : inGroup(x.id).some((v) => v.ready) ? "Website lo undi" : "Videos pettaka kanipistundi"}</span></small></button><label class="chk tick"><input type="checkbox" data-tk="${x.id}" ${x.live ? "checked" : ""}>Website lo chupinchandi</label><div class="acts"><button class="lnk" data-go="${x.id}">Videos pettandi</button><button class="lnk" data-es="${x.id}">Dhara, peru maarchandi</button>${i ? `<button class="lnk" data-su="${i}">Paiki</button>` : ""}</div></div>`).join("")}
+  ${D.seasons.map((x, i) => `<div class="card"><button data-go="${x.id}"><b>${esc(x.title)}</b><span class="price">${tag(x)}</span>${x.ends ? `<small>${x.over ? "Offer ayipoyindi, ippudu " + rs(x.mrp) : "Offer " + esc(x.ends) + " varaku"}</small>` : ""}${x.seats ? `<small>Seats: ${x.seats} lo ${x.left} migilayi${x.left ? "" : x.seatStop ? ", ammakam aagindi" : ", ippudu dhara " + rs(x.mrp)}</small>` : ""}<small>Validity: ${x.months ? x.months + " nelalu" : "eppatiki"}</small><small>${inGroup(x.id).length} videos, <span class="st ${x.live ? "on" : "no"}">${!x.live ? "Daachi undi" : inGroup(x.id).some((v) => v.ready) ? "Website lo undi" : "Videos pettaka kanipistundi"}</span></small></button><label class="chk tick"><input type="checkbox" data-tk="${x.id}" ${x.live ? "checked" : ""}>Website lo chupinchandi</label><div class="acts"><button class="lnk" data-go="${x.id}">Videos pettandi</button><button class="lnk" data-go="r:${x.id}">Files, links (${D.res.filter((r) => r.season === x.id).length})</button><button class="lnk" data-es="${x.id}">Dhara, peru maarchandi</button>${i ? `<button class="lnk" data-su="${i}">Paiki</button>` : ""}</div></div>`).join("")}
   <button class="go" data-go="new">Kotha season pettandi</button><p class="msg" id="lm" role="status"></p></div>
   <div class="box"><h2>Website ni maarchandi</h2><button class="card" data-go="look"><b>Peru, logo, links, paina video</b><em>Open</em></button><button class="card" data-go="words"><b>Prathi maata (Telugu, English)</b><em>Open</em></button><button class="card" data-go="colors"><b>Rangulu</b><em>Open</em></button><button class="card" data-go="parts"><b>Sections</b><em>Open</em></button><button class="card" data-go="extra"><b>Offer photo, offer line, WhatsApp</b><em>Open</em></button><button class="card" data-go="coupons"><b>Coupon codes</b><em>${D.coupons.length || "Open"}</em></button></div>
   <details id="set"><summary>Settings</summary>
@@ -353,9 +354,40 @@ function group(id) {
 }
 // Phone file names such as 1000143748 or VID_20261223 say nothing to customers.
 const niceName = (n, other) => { const t = n.replace(/\.\w+$/, "").replace(/[_-]+/g, " ").trim(); return /\p{L}{3}/u.test(t.replace(/^(vid|video|img|mov|wa|whatsapp|screen ?recording|inshot|lv|capcut)\b/i, "")) ? t.slice(0, 150) : other; };
-async function upload(file, say) {
+const leave = (to) => () => { if (!busy || confirm("Upload aagipothundi. Venakki vellala?")) { busy = false; open(to); } };
+const size = (n) => (n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + " KB" : n < 1e9 ? (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB" : (n / 1e9).toFixed(2) + " GB");
+// Zip files and website links of one season; the server gives them only to its buyers.
+function resources(s) {
+  const a = D.res.filter((x) => x.season === s.id);
+  $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>${esc(s.title)}: files, links</h2><p>Ee season konnavallaki matrame kanipistayi. Migatha vallaki ivi unnayani kuda teliyadu.</p>
+  <label class="pick">ZIP leda vere files upload cheyandi<small>Okesari chala enchukovachu. Inka ${size(Math.max(0, D.room))} jaaga undi.</small><input id="files" type="file" multiple></label>
+  <div id="up" hidden><progress max="1" value="0"></progress><p class="msg" id="um" role="status"></p></div><p class="msg" id="lm" role="status"></p>
+  <form id="fl"><h3>Website link add cheyandi</h3><label>Peru<input name="title" maxlength="150" required placeholder="Blender download"></label><label>Link<input name="url" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="2000" required placeholder="https://"></label><label>Chinna note<small>Avasaram aithe ne.</small><input name="desc" maxlength="500"></label>${MSG}<button class="go">Link add cheyandi</button></form></div>
+  <div class="box">${a.map((x, i) => `<div class="card"><b>${esc(x.title)}</b>${x.desc ? `<div>${esc(x.desc)}</div>` : ""}<small style="display:block;overflow-wrap:anywhere">${x.url ? esc(x.url) : `${esc(x.type)}, ${size(x.size)}`}</small><div class="acts"><a class="lnk" ${x.url ? `href="${esc(x.url)}" target="_blank" rel="noopener noreferrer"` : `href="/api/file/${x.id}" download`}>${x.url ? "Open" : "Download"}</a><button class="lnk" data-re="${x.id}">Edit</button>${i ? `<button class="lnk" data-ru="${i}">Paiki</button>` : ""}<button class="lnk del" data-rd="${x.id}">Delete</button></div></div>`).join("") || "<p>Inka emi levu.</p>"}</div>`;
+  $("#bk").onclick = leave(null);
+  form($("#fl"), async (d) => { if (busy) throw new Error("Upload ayyaka link add cheyandi."); await api("admin/res", { season: s.id, ...Object.fromEntries(d) }); await start(); const m = $("#lm"); m.className = "msg good"; m.textContent = "Link add ayyindi. Konnavallaki kanipistundi."; });
+  act("[data-ru]", async (b) => { if (busy) return; await api("admin/order", { kind: "res", season: s.id, ids: swap(a, +b.dataset.ru) }); await start(); });
+  act("[data-rd]", async (b) => { if (busy) return; const x = a.find((y) => y.id === b.dataset.rd); if (confirm(`"${x.title}" ni delete cheyala? Malli raadu.`)) { await api("admin/res", { id: x.id, del: true }); await start(); } });
+  act("[data-re]", (b) => {
+    if (busy) return; const x = a.find((y) => y.id === b.dataset.re);
+    $("#app").innerHTML = `<div class="box"><button class="lnk" id="bk">Venakki</button><h2>Edit</h2><form><label>Peru<input name="title" maxlength="150" required value="${esc(x.title)}"></label>${x.url ? `<label>Link<input name="url" inputmode="url" autocapitalize="off" maxlength="2000" required value="${esc(x.url)}"></label>` : ""}<label>Chinna note<input name="desc" maxlength="500" value="${esc(x.desc)}"></label>${MSG}<button class="go">Save cheyandi</button></form></div>`; scrollTo(0, 0);
+    $("#bk").onclick = leave(where); form($("form"), async (d) => { await api("admin/res", { id: x.id, ...Object.fromEntries(d) }); await start(); });
+  });
+  $("#files").onchange = async (e) => {
+    const fs = [...e.target.files], m = $("#um"), p = $("progress"), bad = []; if (!fs.length || busy) return;
+    e.target.disabled = true; $("#up").hidden = false; let ok = 0, left = D.room;
+    for (const [i, f] of fs.entries()) {
+      if (!f.size) { bad.push(`${f.name}: file khaaliga undi.`); continue; }
+      if (f.size > left) { bad.push(`${f.name}: jaaga saripodu (${size(f.size)}). Google Drive lo petti link add cheyandi.`); continue; }
+      try { const u = await upload(f, (t, k) => { m.className = "msg"; m.textContent = `${i + 1}/${fs.length}: ${f.name}. ${t}`; p.value = (i + k) / fs.length; }, true); await api("admin/res", { season: s.id, title: niceName(f.name, `File ${a.length + ok + 1}`), file: { ...u.file, name: f.name } }); ok++; left -= f.size; }
+      catch (x) { if (x.stop) return; bad.push(`${f.name}: ${x.message}`); }
+    }
+    await start(); const q = $("#lm"); q.className = bad.length ? "msg err" : "msg good"; q.textContent = `${ok} files upload ayyayi.${bad.length ? " Kaanivi: " + bad.join(" ") : " Konnavallaki kanipistayi."}`;
+  };
+}
+async function upload(file, say, plain) {
   say("Chustunna...", 0);
-  const meta = await probe(file); let lock; try { lock = await navigator.wakeLock?.request("screen"); } catch {}
+  const meta = plain ? {} : await probe(file); let lock; try { lock = await navigator.wakeLock?.request("screen"); } catch {}
   const thumb = meta.shot ? (await api("admin/thumb", meta.shot, true)).thumb : "";
   const up = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join(""), n = Math.ceil(file.size / D.partSize);
   let i = 0, ok = 0; busy = true;

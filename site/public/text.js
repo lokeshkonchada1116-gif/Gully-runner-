@@ -27,6 +27,10 @@ window.TEXT = {
   "contH": "ఇప్పుడు ఇది చూడండి",
   "prog": "{0} videos పూర్తయ్యాయి",
   "allDone": "అన్నీ చూశారు. బాగుంది!",
+  "flH": "Files, links",
+  "flGet": "Download",
+  "flOpen": "Open",
+  "flApp": "Download అవ్వకపోతే ఈ website ని Chrome లో open చేయండి.",
   "totalT": "మొత్తం {0}",
   "mins": "{0} నిమిషాలు",
   "speed": "వేగం",
@@ -252,6 +256,10 @@ window.TEXT = {
   "contH": "Watch this next",
   "prog": "{0} videos finished",
   "allDone": "You have watched them all. Well done!",
+  "flH": "Files and links",
+  "flGet": "Download",
+  "flOpen": "Open",
+  "flApp": "If the download does not start, open this website in Chrome.",
   "totalT": "{0} in total",
   "mins": "{0} minutes",
   "speed": "Speed",
@@ -452,4 +460,4 @@ window.TEXT = {
   "err_link": "That link works only once. Log in with an OTP."
  }
 };
-window.TEXT_GROUPS = [["Video player, net", ["offline", "slowNet", "speed", "back10", "fwd10"]], ["Doubts", ["doubt", "dbH", "dbP", "dbMine", "dbNew", "dbWho", "dbName", "dbText", "dbNote", "dbSend", "dbWait", "dbMore", "dbNone", "dbAdmin", "dbAll"]], ["Customer reviews", ["rvH", "rvAdd", "rvEdit", "rvStars", "rvName", "rvText", "rvSend", "rvOk", "starsN"]], ["Paina kanipinchedi", ["h1", "drag", "once", "all", "none", "noneP", "wa"]], ["Video ela tayaravutundi", ["mkH", "mkP", "s0", "m0", "script", "s1", "m1", "s2", "m2", "s3", "m3", "s4", "m4", "cap"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next", "share", "shareT"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "cont", "seen", "seenN", "nextV", "contH", "prog", "allDone", "totalT", "mins", "locked", "ends", "seatP", "seatN", "seatNo", "valid", "until", "ran"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty", "inst"]], ["UPI payment", ["w1pU", "w2U", "w2pU", "a3U", "emailHintU", "helpPU", "termsU", "privacyU", "uH", "uSteps", "uQr", "uId", "uApps", "uGo", "uNoApp", "uStepsA", "uSave", "uSaved", "uAlt", "uAltP", "uCopy", "uCopied", "uDone", "uUtr", "uUtrP", "uTo", "uSend", "uWaitH", "uWaitP", "uWaitM", "uWaitN", "uOkH", "uOkP", "uOkB", "uNoH", "uNoP", "uNoB"]], ["Payment", ["email", "emailHint", "emAsk", "emYes", "emEdit", "emFix", "payHelp", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_expired", "err_old", "err_otp", "err_server", "err_coupon"]]];
+window.TEXT_GROUPS = [["Video player, net", ["offline", "slowNet", "speed", "back10", "fwd10"]], ["Doubts", ["doubt", "dbH", "dbP", "dbMine", "dbNew", "dbWho", "dbName", "dbText", "dbNote", "dbSend", "dbWait", "dbMore", "dbNone", "dbAdmin", "dbAll"]], ["Customer reviews", ["rvH", "rvAdd", "rvEdit", "rvStars", "rvName", "rvText", "rvSend", "rvOk", "starsN"]], ["Paina kanipinchedi", ["h1", "drag", "once", "all", "none", "noneP", "wa"]], ["Video ela tayaravutundi", ["mkH", "mkP", "s0", "m0", "script", "s1", "m1", "s2", "m2", "s3", "m3", "s4", "m4", "cap"]], ["Example videos", ["exH", "exP", "exBtn", "prev", "next", "share", "shareT"]], ["Seasons, dharalu", ["seH", "seP", "off", "was", "buy", "soon", "see", "have", "count", "watch", "free", "cont", "seen", "seenN", "nextV", "contH", "prog", "allDone", "totalT", "mins", "locked", "ends", "seatP", "seatN", "seatNo", "valid", "until", "ran"]], ["Files, links (konnavallaki)", ["flH", "flGet", "flOpen", "flApp"]], ["Ela konali", ["howH", "w1", "w1p", "w2", "w2p", "w3", "w3p"]], ["Prashnalu", ["qH", "q1", "a1", "q2", "a2", "q3", "a3", "q4", "a4", "q5", "a5"]], ["Kinda unde pages", ["pAbout", "about", "pTerms", "terms", "pPrivacy", "privacy", "pRefund", "pContact", "empty", "inst"]], ["UPI payment", ["w1pU", "w2U", "w2pU", "a3U", "emailHintU", "helpPU", "termsU", "privacyU", "uH", "uSteps", "uQr", "uId", "uApps", "uGo", "uNoApp", "uStepsA", "uSave", "uSaved", "uAlt", "uAltP", "uCopy", "uCopied", "uDone", "uUtr", "uUtrP", "uTo", "uSend", "uWaitH", "uWaitP", "uWaitM", "uWaitN", "uOkH", "uOkP", "uOkB", "uNoH", "uNoP", "uNoB"]], ["Payment", ["email", "emailHint", "emAsk", "emYes", "emEdit", "emFix", "payHelp", "to", "pay", "had", "payLoad", "payStop", "chk", "chkP", "pend", "pendP", "paid", "cpHave", "cpBox", "cpGo", "cpOk"]], ["Login, OTP, devices", ["login", "account", "helpL", "helpH", "helpP", "logH", "logP", "send", "otpH", "otpP", "otpGo", "wait", "re", "sent", "devH", "devP", "devOut", "since", "acP", "acHave", "acNone", "out"]], ["Migathavi, tappu messages", ["lang", "test", "close", "busy", "net", "again", "fail", "err_slow", "err_swaps", "err_email", "err_mail", "err_pay", "err_gone", "err_soon", "err_owned", "err_bad", "err_wait", "err_none", "err_expired", "err_old", "err_otp", "err_server", "err_coupon"]]];

@@ -283,6 +283,33 @@ async function stream(req, id) {
     headers: { "content-type": mime, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${size}`, "content-length": String(end - start + 1), "cache-control": "private, no-store" },
   });
 }
+/* ---------- files and links of a season: only its buyers get them ---------- */
+const resOf = () => list("res/");
+const ROOM = 4.6e9;   // the free plan holds 5 GB in all
+const room = async () => [...(await videos()), ...(await resOf())].reduce((n, x) => n + (x.file?.size || 0), 0);
+const resPub = ({ id, title, desc, url, file }) => ({ id, title, desc, url: url || "", size: file?.size || 0, type: file ? (/\.(\w{1,5})$/.exec(file.name) || [])[1]?.toUpperCase() || "FILE" : "" });
+async function sendFile(req, id) {
+  const [m, s, v] = await Promise.all([me(req), settings(), get("res/" + id)]);
+  if (!v || !v.file) return new Response("Not found", { status: 404 });
+  if (!(m && (await owned(m.email, s)).includes(v.season)) && !(await isAdmin(req))) return new Response("Not allowed", { status: 403 });
+  const { up, size, name } = v.file, r = /^bytes=(\d+)-(\d*)$/.exec(req.headers.get("range") || ""), start = r ? +r[1] : 0, end = r && r[2] ? Math.min(+r[2], size - 1) : size - 1;
+  if (start > end) return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}` } });
+  // One piece at a time, only as fast as the phone takes it.
+  const { readable, writable } = new FixedLengthStream(end - start + 1);
+  (async () => {
+    const w = writable.getWriter();
+    try {
+      for (let n = Math.floor(start / PART); n * PART <= end; n++) {
+        const buf = await media().get(`${up}/${n}`, { type: "arrayBuffer" });
+        if (!buf) throw new Error("missing part");
+        await w.write(new Uint8Array(buf).subarray(Math.max(0, start - n * PART), Math.min(buf.byteLength, end - n * PART + 1)));
+      }
+      await w.close();
+    } catch (e) { await w.abort(e).catch(() => {}); }
+  })();
+  return new Response(readable, { status: r ? 206 : 200, headers: { "content-type": "application/octet-stream", "content-disposition": `attachment; filename="${name.replace(/[^\x20-\x7e]|["\\%]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}`,
+    "x-content-type-options": "nosniff", "accept-ranges": "bytes", "cache-control": "private, no-store", ...(r ? { "content-range": `bytes ${start}-${end}/${size}` } : {}) } });
+}
 async function dropMedia(up) {
   const { blobs } = await media().list({ prefix: up + "/" });
   await Promise.all(blobs.map((b) => media().delete(b.key)));
@@ -615,6 +642,31 @@ async function adminPost(path, req, url) {
     if (b.file && v.live && season !== EX) { const g = await get("season/" + season); if (g && !g.live && !g.hidden) await db().setJSON("season/" + season, { ...g, live: true }); }
     return json({ id: v.id });
   }
+  if (path === "admin/res") {
+    if (b.del) {
+      const v = HEX.test(b.id) && (await get("res/" + b.id)); if (!v) throw new Fail(404, "gone", "Idi ippatike ledu.");
+      await db().delete("res/" + v.id); if (v.file) await dropMedia(v.file.up);
+      return json({ ok: true });
+    }
+    const old = b.id ? HEX.test(b.id) && (await get("res/" + b.id)) : null, season = old?.season || b.season;
+    if (b.id && !old) throw new Fail(404, "gone", "Idi ippatike ledu.");
+    if (!(HEX.test(season) && (await get("season/" + season)))) throw new Fail(404, "gone", "Season ledu.");
+    const title = String(b.title || "").trim().slice(0, 150), v = { id: old?.id || rid(), season, title, desc: String(b.desc || "").trim().slice(0, 500), url: "", file: old?.file || null, pos: old ? old.pos : nextPos(await resOf()) };
+    if (b.file && !old) {
+      const { up, size } = b.file, name = String(b.file.name || "").replace(/[\x00-\x1f\x7f/\\:*?"<>|\u202a-\u202e]/g, "_").slice(-150);
+      if (!HEX.test(up) || !Number.isInteger(size) || size < 1 || !name) throw new Fail(400, "bad", "File sarigga ledu.");
+      if ((await media().list({ prefix: up + "/" })).blobs.length !== Math.ceil(size / PART)) throw new Fail(400, "bad", "Upload purthi kaledu. Malli try cheyandi.");
+      if ((await room()) + size > ROOM) { await dropMedia(up); throw new Fail(400, "room", "Website lo jaaga nindipoyindi. Paatha videos leda files delete chesi malli try cheyandi, leda Google Drive link pettandi."); }
+      v.file = { up, size, name };
+    } else if (!v.file) {
+      let u; try { const t = String(b.url || "").trim(); u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) && !/^[\w.-]+:\d/.test(t) ? t : "https://" + t); } catch {}
+      if (!u || !/^https?:$/.test(u.protocol) || !u.hostname.includes(".") || u.href.length > 2000) throw new Fail(400, "bad", "Link sarigga ledu. Udaharana: https://example.com");
+      v.url = u.href;
+    }
+    if (!title) throw new Fail(400, "bad", "Peru rayandi.");
+    await db().setJSON("res/" + v.id, v);
+    return json({ id: v.id });
+  }
   if (path === "admin/links") {
     const ids = [...new Set([...String(b.links || "").matchAll(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})(?![\w-])/g)].map((m) => m[1]))].slice(0, 50);
     const reels = [...new Set([...String(b.links || "").matchAll(/instagram\.com\/(?:[\w.]+\/)?(?:reels?|p|tv)\/([\w-]{5,40})/g)].map((m) => m[1]))].slice(0, 50);
@@ -652,11 +704,12 @@ async function adminPost(path, req, url) {
     const v = HEX.test(b.id) && (await get("season/" + b.id));
     if (!v) throw new Fail(404, "gone", "Season ledu.");
     if ((await videos()).some((x) => x.season === v.id)) throw new Fail(409, "bad", "Mundu ee season lo videos delete cheyandi.");
+    if ((await resOf()).some((x) => x.season === v.id)) throw new Fail(409, "bad", "Mundu ee season lo files, links delete cheyandi.");
     await db().delete("season/" + v.id);
     return json({ ok: true });
   }
   if (path === "admin/order") {
-    const kind = b.kind === "season" ? "season" : "video", all = kind === "season" ? await seasons() : (await videos()).filter((v) => v.season === b.season), ids = Array.isArray(b.ids) ? b.ids : [];
+    const kind = b.kind === "season" ? "season" : b.kind === "res" ? "res" : "video", all = kind === "season" ? await seasons() : (await (kind === "res" ? resOf() : videos())).filter((v) => v.season === b.season), ids = Array.isArray(b.ids) ? b.ids : [];
     if (ids.length !== all.length || !all.every((v) => ids.includes(v.id))) throw new Fail(409, "bad", "Page refresh chesi malli try cheyandi.");
     const spots = all.map((v) => v.pos).sort((x, y) => x - y);
     await Promise.all(all.map((v) => { const pos = spots[ids.indexOf(v.id)]; return pos === v.pos ? 0 : db().setJSON(`${kind}/${v.id}`, { ...v, pos }); }));
@@ -891,18 +944,19 @@ export default async (req, context) => {
     if (req.method === "GET") {
       let m;
       if ((m = /^stream\/([0-9a-f]{16})$/.exec(path))) return await stream(req, m[1]);
+      if ((m = /^file\/([0-9a-f]{16})$/.exec(path))) return await sendFile(req, m[1]);
       if ((m = /^thumb\/([0-9a-f]{16})$/.exec(path))) {
         const t = await media().get("thumb-" + m[1], { type: "arrayBuffer" });
         return t ? new Response(t, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } }) : new Response("Not found", { status: 404 });
       }
       if (path === "catalog") {
         const [all, groups, s, who, words, cps, revs, asks] = await Promise.all([videos(), seasons(), settings(), me(req), get("words"), list("coupon/"), list("rev/"), list("ask/")]);
-        const mine = who ? await bought(who.email, s) : [], own = mine.filter(alive).map((r) => r.season), end = (id) => mine.find((r) => r.season === id)?.until || 0, shown = all.filter(ready);
+        const res = who ? await resOf() : [], mine = who ? await bought(who.email, s) : [], own = mine.filter(alive).map((r) => r.season), end = (id) => mine.find((r) => r.season === id)?.until || 0, shown = all.filter(ready);
         const hero = shown.find((v) => v.id === s.hero && v.file && v.season === EX);
         return json({
           site: { ...look(s), hero: hero ? pub(hero) : null, words: words || {} },
           examples: shown.filter((v) => v.season === EX).map(pub),
-          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && priceOf(g) < g.mrp ? g.ends : "", left: g.left === null || (!g.seatStop && priceOf(g) >= g.mrp) ? null : g.left, stop: !!g.seatStop, full: !!full(g), cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub) })).filter((g) => g.lessons.length && (g.live || g.owned)),
+          seasons: groups.map((g) => ({ id: g.id, title: g.title, desc: g.desc, mrp: g.mrp, price: priceOf(g), ends: g.ends && offerOn(g) && priceOf(g) < g.mrp ? g.ends : "", left: g.left === null || (!g.seatStop && priceOf(g) >= g.mrp) ? null : g.left, stop: !!g.seatStop, full: !!full(g), cover: g.cover ? `/api/thumb/${g.cover}` : "", live: g.live, owned: own.includes(g.id), months: g.months || 0, until: end(g.id), lessons: shown.filter((v) => v.season === g.id).map(pub), files: own.includes(g.id) ? res.filter((x) => x.season === g.id).map(resPub) : [] })).filter((g) => g.lessons.length && (g.live || g.owned)),
           coupons: cps.some((c) => c.on && (!c.ends || offerOn(c))), qa: asks.filter((o) => o.pub).sort((x, y) => y.last - x.last).slice(0, 60).map(askPub), answers: who ? asks.filter((o) => o.email === who.email && o.unread).length : 0,
           reviews: revs.filter((r) => r.ok).sort((x, y) => y.at - x.at).slice(0, 30).map(({ season, stars, text, name }) => ({ season, stars, text, name })),
           mine: who ? Object.fromEntries(revs.filter((r) => r.email === who.email).map(({ season, stars, text, name }) => [season, { stars, text, name }])) : {}, me: who && { email: who.email }, ready: !!payBy(s), upi: payBy(s) === "upi", test: isTest(s) && payBy(s) !== "upi", support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "",
@@ -916,6 +970,7 @@ export default async (req, context) => {
         return json({
           admin: true, site: { ...look(s), hero: s.hero || "" }, words: (await get("words")) || {}, seasons: (await seasons()).map((x) => ({ ...x, img: x.cover ? `/api/thumb/${x.cover}` : "", over: !offerOn(x) })), coupons: await Promise.all((await list("coupon/")).map(async (c) => ({ ...c, used: (await db().list({ prefix: `cuse/${c.code}/` })).blobs.length }))), videos: (await videos()).map((v) => ({ ...pub(v), season: v.season, ready: ready(v), live: v.live, size: v.file?.size || 0, thumbId: v.thumb })), partSize: PART,
           settings: { upiId: s.upiId || "", upiName: s.upiName || "", payBy: payBy(s), mailBad: !!s.mailBad, rzpId: s.rzpId || "", hasRzpSecret: !!s.rzpSecret, gmail: s.gmail || "", hasGmailPass: !!s.gmailPass, support: s.support || "", refund: s.refund || "", about: s.about || "", address: s.address || "", test: isTest(s), backup: !!(await get("abackup")) },
+          res: (await resOf()).map((x) => ({ ...resPub(x), season: x.season })), room: ROOM - (await room()),
           push: (await pushKeys()).pub, pushIds: (await list("push/")).map((x) => x.id),
           asks: (await list("ask/")).sort((x, y) => y.open - x.open || (x.open ? x.last - y.last : y.last - x.last)).slice(0, 300).map((o) => ({ ...o, key: `${eh(o.email)}/${o.id}` })),
           reviews: (await list("rev/")).sort((x, y) => x.ok - y.ok || y.at - x.at).slice(0, 200),
